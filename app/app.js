@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.3.3';
+  var VERSION = window.NX_CODE_VERSION || '0.3.4';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -19,7 +19,8 @@
     auth: load('auth', { authKey: '', email: '' }),
     addons: load('addons', []),          // [{name,url,resources,catalogs,types,idPrefixes,rules,logo}]
     library: load('library', []),        // Stremio library items [{id,type,name,poster,inLibrary}]
-    progress: load('progress', {}),      // videoId -> {pos,dur,at,itemId,type,name,poster,season,episode,epName}
+    progress: load('progress', {}),
+    watched: load('watched', {}),        // finished movie / episode ids -> 1 (ticks)      // videoId -> {pos,dur,at,itemId,type,name,poster,season,episode,epName}
     subLang: load('subLang', 'eng'),
     tab: load('tab', 'movie'),
     rows: load('rows', {}),            // per tab: [{key, on}] in the order you chose
@@ -160,6 +161,7 @@
           if (!o._id || !o.type || !o.name) return;
           RAWLIB[o._id] = o;
           var st = o.state || {};
+          if (o.type === 'movie' && (st.timesWatched > 0 || st.flaggedWatched > 0)) S.watched[o._id] = 1;
           lib.push({
             id: o._id, type: o.type, name: o.name, poster: o.poster || null,
             inLibrary: !o.removed && !o.temp,
@@ -168,10 +170,59 @@
             removed: !!o.removed, temp: !!o.temp,
           });
         });
-        S.library = lib; save('library', lib);
+        S.library = lib; save('library', lib); save('watched', S.watched);
         S.lastSync = Date.now();
       }),
     ]);
+  }
+
+  // ---- Watched ticks: finished here, or on Stremio / another Nexus (Stremio's watched bitfield) ----
+  function isWatched(id) { return !!S.watched[id]; }
+  function markWatched(ids) {
+    var changed = false;
+    ids.forEach(function (id) { if (id && !S.watched[id]) { S.watched[id] = 1; changed = true; } });
+    if (changed) save('watched', S.watched);
+    return changed;
+  }
+  function zlib(bytes, inflate) {
+    if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('zlib unsupported'));
+    var st = inflate ? new DecompressionStream('deflate') : new CompressionStream('deflate');
+    return new Response(new Blob([bytes]).stream().pipeThrough(st)).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+  }
+  function videoIdsOf(m) { return (m.videos || []).map(function (v) { return v.id; }); }
+  // "<anchor id>:<anchor length>:<base64 zlib bits>", one bit per video in the title's list.
+  function decodeWatched(ser, ids) {
+    if (!ser || !ids.length) return Promise.resolve([]);
+    var parts = ser.split(':'); if (parts.length < 3) return Promise.resolve([]);
+    var buf = parts.pop(), anchorLen = parseInt(parts.pop(), 10), anchor = parts.join(':');
+    var raw = atob(buf), bytes = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return zlib(bytes, true).then(function (bits) {
+      var idx = ids.indexOf(anchor), off = idx >= 0 ? anchorLen - idx - 1 : 0, out = [];
+      ids.forEach(function (id, i) { var j = i + off; if (j >= 0 && j < bits.length * 8 && (bits[j >> 3] & (1 << (j & 7)))) out.push(id); });
+      return out;
+    }).catch(function () { return []; });
+  }
+  function encodeWatched(ids, has) {
+    var bytes = new Uint8Array((ids.length + 7) >> 3), last = -1;
+    ids.forEach(function (id, i) { if (has[id]) { bytes[i >> 3] |= 1 << (i & 7); last = i; } });
+    if (last < 0) last = ids.length - 1;
+    return zlib(bytes, false).then(function (z) {
+      var s2 = ''; for (var i = 0; i < z.length; i++) s2 += String.fromCharCode(z[i]);
+      return ids[last] + ':' + (last + 1) + ':' + btoa(s2);
+    });
+  }
+  // Pull a title's ticks from the account, then light them up in place.
+  function syncWatchedFor(m) {
+    var o = RAWLIB[m.id], st = o && o.state || {};
+    var ids = videoIdsOf(m);
+    if (!ids.length) { if (st.timesWatched > 0 || st.flaggedWatched > 0) markWatched([m.id]); return Promise.resolve(); }
+    return decodeWatched(st.watched, ids).then(function (got) { if (markWatched(got)) paintTicks(); });
+  }
+  function paintTicks() {
+    Array.prototype.forEach.call(document.querySelectorAll('.ep[data-vid]'), function (r) {
+      if (isWatched(r.dataset.vid)) { r.classList.add('done'); var w = $('.w', r); if (w) w.textContent = '✓ Watched'; }
+    });
   }
 
   // Watch progress goes back to the Stremio account too, so phone/PC/Stremio pick up where the TV left off.
@@ -186,12 +237,16 @@
     var st = o.state || {};
     var vid = c.ep ? c.ep.id : c.item.id;
     var sameVideo = (st.video_id || o._id) === vid;
+    // Finished (90%+): tick it here and count it on the account, like the official apps.
+    var finished = dur > 0 && pos >= dur * 0.9;
+    var wasFinished = sameVideo && st.duration > 0 && st.timeOffset >= st.duration * 0.9;
+    if (finished) markWatched([vid]);
     o.state = {
       lastWatched: now,
       timeWatched: Math.round((sameVideo ? (st.timeWatched || 0) : 0) + 5000),
       timeOffset: Math.round(pos * 1000),
       overallTimeWatched: Math.round((st.overallTimeWatched || 0) + 5000),
-      timesWatched: st.timesWatched || 0,
+      timesWatched: (st.timesWatched || 0) + (finished && !wasFinished ? 1 : 0),
       flaggedWatched: st.flaggedWatched || 0,
       duration: Math.round(dur * 1000),
       video_id: vid,
@@ -206,7 +261,14 @@
     if (!l) { l = { id: o._id, type: o.type, name: o.name, poster: o.poster, inLibrary: !o.removed && !o.temp }; S.library.push(l); }
     l.pos = pos; l.dur = dur; l.videoId = vid; l.at = Date.now();
     save('library', S.library);
-    return api('datastorePut', { authKey: S.auth.authKey, collection: 'libraryItem', changes: [o] }).catch(function (e) { report('stremio', 'Couldn\'t save progress to Stremio: ' + e.message); });
+    // A finished episode also goes into the account's watched list (so Stremio / the phone tick it).
+    var bits = finished && c.ep && c.videoIds && c.videoIds.length
+      ? decodeWatched(st.watched, c.videoIds).then(function (got) {
+          var has = {}; got.forEach(function (id) { has[id] = 1; }); has[vid] = 1;
+          return encodeWatched(c.videoIds, has).then(function (w) { o.state.watched = w; });
+        }).catch(function () {})
+      : Promise.resolve();
+    return bits.then(function () { return api('datastorePut', { authKey: S.auth.authKey, collection: 'libraryItem', changes: [o] }); }).catch(function (e) { report('stremio', 'Couldn\'t save progress to Stremio: ' + e.message); });
   }
 
   // ---- Focus engine (D-pad spatial navigation) ---------------------------------------------------
@@ -387,6 +449,7 @@
     var img = opts.wide ? (m.background || m.poster) : m.poster;
     var p = el('div', 'poster', img ? '' : esc(m.name));
     if (img) { var im = new Image(); im.loading = 'lazy'; im.decoding = 'async'; im.alt = ''; im.onload = function () { im.className = 'in'; }; im.src = img; im.onerror = function () { im.remove(); p.textContent = m.name; }; p.appendChild(im); }
+    if (isWatched(m.id)) p.appendChild(el('div', 'tick', '✓'));
     c.appendChild(p);
     c.appendChild(el('div', 'name', esc(opts.label || m.name)));
     if (opts.progress != null) { var b = el('div', 'bar'); b.innerHTML = '<i style="width:' + Math.round(opts.progress * 100) + '%"></i>'; c.appendChild(b); }
@@ -540,6 +603,7 @@
       var eps = (m.videos || []).filter(function (x) { return x.season != null && (x.episode != null || x.number != null); });
       eps.forEach(function (x) { x.episode = x.episode != null ? x.episode : x.number; });
       eps.sort(function (a, b) { return ((a.season || 999) - (b.season || 999)) || (a.episode - b.episode); });
+      syncWatchedFor(m);
       if (p.type === 'series' && eps.length) {
         var next = nextEpisode(m.id, eps);
         var pb = button((next.resume ? 'Resume ' : 'Play ') + 'S' + next.ep.season + ' E' + next.ep.episode, true, function () { openSources(m, next.ep); });
@@ -589,8 +653,9 @@
     var list = el('div', 'list'); var inner = el('div', 'list-inner'); list.appendChild(inner); right.appendChild(list);
     eps.filter(function (e) { return e.season === season; }).forEach(function (e) {
       var pr = S.progress[e.id];
-      var watched = pr && pr.dur && pr.pos > pr.dur * 0.92;
-      var r = el('div', 'ep');
+      var watched = isWatched(e.id) || (pr && pr.dur && pr.pos > pr.dur * 0.9);
+      var r = el('div', 'ep' + (watched ? ' done' : ''));
+      r.dataset.vid = e.id;
       r.id = 'ep-' + e.id.replace(/[^a-z0-9]/gi, '_');
       r.setAttribute('data-f', '');
       var rel = e.released || e.firstAired;
@@ -632,7 +697,7 @@
         r.onclick = function () {
           if (!playable) { toast('Torrent sources can\'t play on the TV. Use a debrid-enabled addon (e.g. Torrentio + Real-Debrid).', 4500); return; }
           closeModal();
-          play({ url: s.url, item: m, ep: ep, title: m.name + (ep ? ' · S' + ep.season + 'E' + ep.episode + ' ' + (ep.name || ep.title || '') : '') });
+          play({ videoIds: videoIdsOf(m), url: s.url, item: m, ep: ep, title: m.name + (ep ? ' · S' + ep.season + 'E' + ep.episode + ' ' + (ep.name || ep.title || '') : '') });
         };
         inner.appendChild(r);
       });
@@ -817,6 +882,7 @@
   function saveProgress(force) {
     if (!P.ctx || !video.duration || !isFinite(video.duration)) return;
     var c = P.ctx, key = c.ep ? c.ep.id : c.item.id;
+    if (video.duration > 0 && video.currentTime >= video.duration * 0.9) markWatched([key]);
     S.progress[key] = { pos: video.currentTime, dur: video.duration, at: Date.now(), itemId: c.item.id, type: c.item.type, name: c.item.name, poster: c.item.poster, season: c.ep && c.ep.season, episode: c.ep && c.ep.episode };
     // To the Stremio account every 30s while playing (and when stopping).
     if (force || !P.lastPush || Date.now() - P.lastPush > 30000) { P.lastPush = Date.now(); pushProgress(c, video.currentTime, video.duration); }
@@ -1006,7 +1072,7 @@
       var title = m.name + (ep ? ' · S' + ep.season + 'E' + ep.episode + ' ' + (ep.name || ep.title || '') : '');
       if (P.on) stopPlayer();
       closeModal();
-      if (p.url) { play({ url: p.url, item: item, ep: ep, title: title }); return 'Playing ' + title; }
+      if (p.url) { play({ videoIds: videoIdsOf(m), url: p.url, item: item, ep: ep, title: title }); return 'Playing ' + title; }
       return new Promise(function (resolve, reject) {
         var done = false;
         toast('Finding a source for ' + m.name + '…', 5000);
@@ -1016,7 +1082,7 @@
           // Wait a moment for the better addons unless everything has answered.
           if (best && (finished || RES_RANK[best.res] >= 3)) {
             done = true;
-            play({ url: best.url, item: item, ep: ep, title: title });
+            play({ videoIds: videoIdsOf(m), url: best.url, item: item, ep: ep, title: title });
             resolve('Playing ' + title + ' (' + best.addon + (best.res ? ' · ' + best.res : '') + ')');
           } else if (finished) { done = true; reject(new Error('No playable source for ' + title)); }
         });
