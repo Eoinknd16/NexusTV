@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.3.0';
+  var VERSION = window.NX_CODE_VERSION || '0.3.1';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -875,6 +875,7 @@
       stremio: { linked: !!S.auth.authKey, email: S.auth.email || '' },
       addons: S.addons.map(function (a) { return { name: a.name, url: a.url }; }),
       network: navigator.onLine ? 'Online' : 'No internet',
+      lastInputAt: Sup.lastInput || 0,
     };
     if (P.on && P.ctx) st.playing = {
       title: P.ctx.title, pos: video.currentTime || 0, dur: isFinite(video.duration) ? video.duration : 0, paused: video.paused,
@@ -1060,6 +1061,7 @@
   } catch (e) {}
   document.addEventListener('keydown', function (e) {
     var k = e.keyCode;
+    if (e.isTrusted) Sup.lastInput = Date.now(); // the phone uses this to tell which screen is in use
     var inInput = document.activeElement && document.activeElement.tagName === 'INPUT';
     if (k === 10009 || k === 27 || (k === 8 && !inInput)) {
       e.preventDefault();
