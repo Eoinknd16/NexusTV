@@ -159,8 +159,8 @@ body.rt-caps .row h2{text-transform:uppercase;letter-spacing:4px;font-size:22px}
 body.rt-light .row h2{font-weight:300;font-size:30px}
 /* ---- Full themes: featured banner ---- */
 .hero{position:relative;height:620px;margin:-10px 0 10px;overflow:hidden}
-.hero .hbg{position:absolute;inset:0;background:center/cover no-repeat;opacity:0;transition:opacity 1.1s ease,transform 9s linear;transform:scale(1.06)}
-.hero .hbg.on{opacity:1;transform:scale(1)}
+.hero .hbg{position:absolute;inset:0;background:center/cover no-repeat;opacity:0;transition:opacity 1.1s ease;will-change:opacity}
+.hero .hbg.on{opacity:1}
 .hero .hshade{position:absolute;inset:0;background:linear-gradient(90deg,var(--bg) 8%,rgba(0,0,0,.55) 45%,transparent 75%),linear-gradient(0deg,var(--bg) 2%,transparent 45%)}
 .hero .hbody{position:absolute;left:80px;bottom:70px;width:820px}
 .hero .hlogo{max-width:620px;max-height:200px;object-fit:contain;object-position:left bottom;display:block;margin-bottom:18px}
@@ -197,3 +197,26 @@ body.hd-minimal .tab.on{color:var(--text);font-weight:700}
 body.hd-minimal .tab.focus{outline:none;transform:scale(1.1);color:var(--text)}
 /* Hero layout: header floats over the banner */
 body.ly-hero header{position:relative;z-index:3;background:linear-gradient(180deg,rgba(0,0,0,.6),transparent)}
+/* ---- Info panel for the focused card (home rows) ---- */
+#peekbg{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:0;transition:opacity .5s ease}
+body.peeking #peekbg{opacity:1}
+#peekbg>div{position:absolute;right:0;top:0;width:1300px;height:740px;background:center top/cover no-repeat;opacity:0;transition:opacity .7s ease}
+#peekbg>div.on{opacity:.55}
+#peekbg:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--bg) 30%,rgba(0,0,0,0) 75%),linear-gradient(0deg,var(--bg) 35%,rgba(0,0,0,0) 75%)}
+#peek{position:fixed;right:80px;top:130px;width:880px;z-index:2;pointer-events:none;opacity:0;transform:translate3d(0,10px,0);transition:opacity .35s ease,transform .35s var(--ease)}
+body.peeking #peek{opacity:1;transform:none}
+#peek.in{animation:peekIn .4s var(--ease)}
+@keyframes peekIn{from{opacity:.2;transform:translate3d(20px,0,0)}to{opacity:1;transform:none}}
+#peek .plogo{max-width:560px;max-height:150px;object-fit:contain;object-position:left bottom;display:block;margin-bottom:16px}
+#peek .ptitle{font-size:60px;font-weight:800;line-height:1.05;margin-bottom:14px;text-shadow:0 2px 20px rgba(0,0,0,.6)}
+#peek .pmeta{font-size:24px;color:var(--text);opacity:.85;margin-bottom:14px}
+#peek .pmeta span{margin:0 12px;color:var(--cyan)}
+#peek .pdesc{font-size:23px;line-height:1.45;color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 1px 10px rgba(0,0,0,.7)}
+body.peeking .hero{visibility:hidden}
+/* Banner art: anchored at the top so faces and titles aren't cut off */
+.hero .hbg{background-position:center 15%;transform-origin:center top}
+
+/* Keep the big picture layers on the graphics chip */
+#peekbg>div,#peek{will-change:opacity}
+#peek{contain:layout paint}
+body.fx-glow .card:after{box-shadow:0 0 22px 2px var(--cyan)}
