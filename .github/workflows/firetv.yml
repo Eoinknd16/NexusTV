@@ -68,6 +68,16 @@ jobs:
           ./gradlew --no-daemon assembleTvRelease
           cp app/build/outputs/apk/tv/release/*.apk "../nexustv-$TAG-tv.apk"
 
+      - uses: actions/checkout@v4
+        if: steps.ver.outputs.build == 'true'
+        with:
+          path: self
+
+      # The Samsung app rides along on every release, so "latest" always has both.
+      - name: Build Samsung app
+        if: steps.ver.outputs.build == 'true'
+        run: sh self/tizen/build.sh && cp self/build/NexusTV.wgt NexusTV.wgt
+
       - name: Publish release
         if: steps.ver.outputs.build == 'true'
         uses: softprops/action-gh-release@v2
@@ -76,6 +86,9 @@ jobs:
           name: Nexus TV (Fire TV) ${{ steps.ver.outputs.src }}
           body: |
             Fire TV build of Nexus ${{ steps.ver.outputs.src }}, built from ${{ env.SOURCE_REPO }}@${{ steps.ver.outputs.src }}.
-            Install `nexustv-${{ steps.ver.outputs.src }}-tv.apk` on the Fire TV; after that it updates itself from here.
-          files: nexustv-${{ steps.ver.outputs.src }}-tv.apk
+            Fire TV: install `nexustv-${{ steps.ver.outputs.src }}-tv.apk`; after that it updates itself from here.
+            Samsung TV: install with TizenBrew Installer › install from GitHub › `Eoinknd16/NexusTV` (uses `NexusTV.wgt`); it keeps itself up to date.
+          files: |
+            nexustv-${{ steps.ver.outputs.src }}-tv.apk
+            NexusTV.wgt
           make_latest: true
