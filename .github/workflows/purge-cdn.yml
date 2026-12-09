@@ -1,0 +1,22 @@
+name: Refresh Samsung app
+
+# TizenBrew loads the Samsung app from GitHub through the jsDelivr CDN, which caches files
+# for a while. After every change to the app, ask jsDelivr to drop its copies so TVs get
+# the new version on their next launch.
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', 'package.json']
+  workflow_dispatch:
+
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Purge jsDelivr
+        run: |
+          for ref in "" "@main" "@latest"; do
+            for f in package.json app/index.html app/app.js app/style.css; do
+              curl -s -m 20 "https://purge.jsdelivr.net/gh/${{ github.repository }}${ref}/$f" | head -c 200; echo
+            done
+          done

@@ -30,7 +30,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=$(gh api "repos/$SOURCE_REPO/releases/latest" --jq .tag_name)
+          SRC=$(gh api "repos/$SOURCE_REPO/releases/latest" --jq .tag_name)
+          # "firetv-" prefix: keeps these tags from looking like versions of the Samsung (TizenBrew) module.
+          TAG="firetv-$SRC"
+          echo "src=$SRC" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1 && [ "${{ inputs.force }}" != "true" ]; then
             echo "Already have $TAG"; echo "build=false" >> "$GITHUB_OUTPUT"
@@ -42,7 +45,7 @@ jobs:
         if: steps.ver.outputs.build == 'true'
         with:
           repository: ${{ env.SOURCE_REPO }}
-          ref: ${{ steps.ver.outputs.tag }}
+          ref: ${{ steps.ver.outputs.src }}
           path: src
 
       - uses: actions/setup-java@v4
@@ -58,7 +61,7 @@ jobs:
         if: steps.ver.outputs.build == 'true'
         working-directory: src
         run: |
-          TAG="${{ steps.ver.outputs.tag }}"
+          TAG="${{ steps.ver.outputs.src }}"
           VERSION="${TAG#v}"
           export NEXUS_VERSION_NAME="$VERSION"
           export NEXUS_VERSION_CODE="${VERSION##*.}"
@@ -70,9 +73,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
-          name: Nexus TV (Fire TV) ${{ steps.ver.outputs.tag }}
+          name: Nexus TV (Fire TV) ${{ steps.ver.outputs.src }}
           body: |
-            Fire TV build of Nexus ${{ steps.ver.outputs.tag }}, built from ${{ env.SOURCE_REPO }}@${{ steps.ver.outputs.tag }}.
-            Install `nexustv-${{ steps.ver.outputs.tag }}-tv.apk` on the Fire TV; after that it updates itself from here.
-          files: nexustv-${{ steps.ver.outputs.tag }}-tv.apk
+            Fire TV build of Nexus ${{ steps.ver.outputs.src }}, built from ${{ env.SOURCE_REPO }}@${{ steps.ver.outputs.src }}.
+            Install `nexustv-${{ steps.ver.outputs.src }}-tv.apk` on the Fire TV; after that it updates itself from here.
+          files: nexustv-${{ steps.ver.outputs.src }}-tv.apk
           make_latest: true

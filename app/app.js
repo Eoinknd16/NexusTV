@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '0.1.0';
+  var VERSION = '0.2.0';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -591,6 +591,7 @@
     F.scope = $('#player'); if (F.cur) F.cur.classList.remove('focus');
     Array.prototype.slice.call(video.querySelectorAll('track')).forEach(function (t) { t.remove(); });
     video.src = ctx.url;
+    slog('Playing ' + ctx.title + ' from ' + String(ctx.url).replace(/^https?:\/\/([^/]+).*/, '$1'));
     var key = ctx.ep ? ctx.ep.id : ctx.item.id;
     var pr = S.progress[key];
     var lib = S.library.filter(function (l) { return l.id === ctx.item.id && (l.videoId || l.id) === key; })[0];
@@ -607,6 +608,7 @@
   video.addEventListener('ended', function () { saveProgress(); stopPlayer(); });
   video.addEventListener('error', function () {
     $('#spinner').classList.add('hidden');
+    report('playback', (P.ctx ? P.ctx.title : '?') + ': video error ' + (video.error ? video.error.code : ''), 'Source host: ' + String(P.ctx && P.ctx.url).replace(/^https?:\/\/([^/]+).*/, '$1') + (video.error && video.error.message ? '\n' + video.error.message : ''));
     var m = $('#playerMsg'); m.classList.remove('hidden');
     m.innerHTML = 'This source won\'t play on the TV (format or link problem).<br>Press <b>BACK</b> and try another source.';
   });
@@ -695,6 +697,131 @@
     modal('Subtitles', '', opts.slice(0, 14));
   }
 
+
+  // ---- Remote support -----------------------------------------------------------------------------
+  // Checks in with Eoin's support server (every minute; every 2s while he's "live" on this TV),
+  // reporting what's on screen/playing, Stremio account, addons and errors, and runs the fixes he
+  // queues: message, re-sync, add/remove addons (on their Stremio account too), clear cache, reset,
+  // restart, remote keys, open a title, fetch logs. The family never has to do anything.
+  var SUPPORT = 'https://support.clashpointgames.com';
+  var Sup = { logs: [], errors: [], results: [], wantLogs: false, wake: false, sup: load('sup', {}) };
+  function slog(line) { var d = new Date(); Sup.logs.push(d.toTimeString().slice(0, 8) + ' ' + line); if (Sup.logs.length > 400) Sup.logs.shift(); }
+  function report(kind, message, detail) {
+    slog('ERROR [' + kind + '] ' + message);
+    if (Sup.errors.length < 50) Sup.errors.push({ kind: kind, message: String(message).slice(0, 500), detail: detail ? String(detail).slice(0, 4000) : undefined });
+    Sup.wake = true;
+  }
+  window.addEventListener('error', function (e) { report('script', e.message || 'Script error', (e.filename || '') + ':' + (e.lineno || '') + (e.error && e.error.stack ? '\n' + e.error.stack : '')); });
+  window.addEventListener('unhandledrejection', function (e) { var r = e.reason || {}; report('script', 'Unhandled: ' + (r.message || r), r.stack); });
+  function supStatus() {
+    var top = stack[stack.length - 1] || {};
+    var st = {
+      version: VERSION, model: navigator.userAgent.replace(/.*(Tizen [\d.]+).*/, '$1') + ' · ' + (window.screen.width + 'x' + window.screen.height),
+      screen: (top.view === 'home' ? S.tab : top.view) + (top.params && top.params.name ? ' · ' + top.params.name : ''),
+      stremio: { linked: !!S.auth.authKey, email: S.auth.email || '' },
+      addons: S.addons.map(function (a) { return { name: a.name, url: a.url }; }),
+      network: navigator.onLine ? 'Online' : 'No internet',
+    };
+    if (P.on && P.ctx) st.playing = { title: P.ctx.title, pos: video.currentTime || 0, dur: isFinite(video.duration) ? video.duration : 0, source: (P.ctx.url || '').replace(/^https?:\/\/([^/]+).*/, '$1'), error: video.error ? 'Video error ' + video.error.code : undefined };
+    return st;
+  }
+  function supPost(path, body, token) {
+    return fetch(SUPPORT + path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}), body: JSON.stringify(body) })
+      .then(function (r) { if (!r.ok) { var e = new Error('HTTP ' + r.status); e.code = r.status; throw e; } return r.json(); });
+  }
+  function supHello() {
+    if (!Sup.sup.id) { Sup.sup.id = 'tz-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); save('sup', Sup.sup); }
+    if (Sup.sup.token) return Promise.resolve(Sup.sup.token);
+    return supPost('/api/device/hello', { deviceId: Sup.sup.id, platform: 'Samsung TV', version: VERSION, model: navigator.userAgent.slice(0, 120) }, null)
+      .then(function (j) { Sup.sup.token = j.token; save('sup', Sup.sup); return j.token; })
+      .catch(function (e) { if (e.code === 403) { Sup.sup = {}; save('sup', Sup.sup); } throw e; });
+  }
+  function supBeat() {
+    return supHello().then(function (token) {
+      var errors = Sup.errors.splice(0), results = Sup.results.splice(0);
+      var logs = Sup.wantLogs ? ['---- Nexus TV log ----'].concat(Sup.logs) : [];
+      Sup.wantLogs = false;
+      return supPost('/api/device/beat', { status: supStatus(), errors: errors, results: results, logs: logs }, token)
+        .catch(function (e) { Sup.errors = errors.concat(Sup.errors); Sup.results = results.concat(Sup.results); if (e.code === 401) { delete Sup.sup.token; save('sup', Sup.sup); } throw e; });
+    }).then(function (j) {
+      var after = null;
+      return (j.commands || []).reduce(function (chain, c) {
+        return chain.then(function () {
+          slog('Fix from Eoin: ' + c.type);
+          return Promise.resolve().then(function () { return runFix(c.type, c.payload || {}, function (fn) { after = fn; }); })
+            .then(function (msg) { Sup.results.push({ id: c.id, ok: true, message: msg || 'Done' }); },
+                  function (e) { Sup.results.push({ id: c.id, ok: false, message: (e && e.message) || String(e) }); slog('Fix ' + c.type + ' failed: ' + (e && e.message)); });
+        });
+      }, Promise.resolve()).then(function () {
+        if ((j.commands || []).length) Sup.wake = true;
+        if (after) return supBeat().catch(function () {}).then(after);
+        return j.pollMs || 60000;
+      });
+    });
+  }
+  function supLoop() {
+    supBeat().then(function (ms) { wait(ms || 60000); }, function (e) { slog('Support check-in failed: ' + e.message); wait(60000); });
+    function wait(ms) {
+      var waited = 0;
+      var t = setInterval(function () { waited += 500; if (waited >= ms || Sup.wake) { clearInterval(t); Sup.wake = false; supLoop(); } }, 500);
+    }
+  }
+  function accountAddons(update) {
+    return api('addonCollectionGet', { type: 'AddonCollectionGet', authKey: S.auth.authKey, update: true }).then(function (r) {
+      var list = update(r.addons || []);
+      return list ? api('addonCollectionSet', { type: 'AddonCollectionSet', authKey: S.auth.authKey, addons: list }) : null;
+    });
+  }
+  function runFix(type, p, setAfter) {
+    switch (type) {
+      case 'message': modal('Message from Eoin', p.text || '', [{ label: 'OK', primary: true, act: closeModal }]); return 'Shown';
+      case 'resync': if (!S.auth.authKey) throw new Error('Not logged in to Stremio'); return sync().then(function () { render(true); return 'Synced: ' + S.addons.length + ' addons'; });
+      case 'addAddon': {
+        var u = base(p.url || '');
+        return getJson(u + '/manifest.json', 12000).then(function (m) {
+          var a = parseManifest(m, u); a.manual = !S.auth.authKey;
+          S.addons = S.addons.filter(function (x) { return x.url !== a.url; }).concat([a]); save('addons', S.addons);
+          if (!S.auth.authKey) { render(true); return 'Added ' + a.name + ' (TV only: not logged in to Stremio)'; }
+          return accountAddons(function (list) {
+            return list.filter(function (e) { return base(e.transportUrl || '') !== u; }).concat([{ transportUrl: u + '/manifest.json', transportName: '', manifest: m, flags: {} }]);
+          }).then(sync).then(function () { render(true); return 'Added ' + a.name + ' to their Stremio account and TV'; });
+        });
+      }
+      case 'removeAddon': {
+        var r = base(p.url || ''), fromAcct = false;
+        S.addons = S.addons.filter(function (x) { return x.url !== r; }); save('addons', S.addons);
+        var chain = S.auth.authKey ? accountAddons(function (list) {
+          var keep = list.filter(function (e) { var hit = base(e.transportUrl || '') === r && !(e.flags && e.flags.protected); if (hit) fromAcct = true; return !hit; });
+          return fromAcct ? keep : null;
+        }).then(sync) : Promise.resolve();
+        return chain.then(function () { render(true); return fromAcct ? 'Removed from their Stremio account and TV' : 'Removed from the TV'; });
+      }
+      case 'clearCache': try { sessionStorage.clear(); } catch (e) {} setAfter(function () { location.reload(); }); return 'Cleared, reloading';
+      case 'resetApp': {
+        var keep = { auth: S.auth, sup: Sup.sup };
+        Object.keys(localStorage).forEach(function (k) { if (k.indexOf('nx.') === 0) localStorage.removeItem(k); });
+        save('auth', keep.auth); save('sup', keep.sup);
+        setAfter(function () { location.reload(); }); return 'Reset, reloading';
+      }
+      case 'restart': case 'checkUpdate': setAfter(function () { location.reload(); }); return type === 'restart' ? 'Restarting' : 'Reloading the newest version from GitHub';
+      case 'key': {
+        var codes = { up: 38, down: 40, left: 37, right: 39, ok: 13, back: 10009, playpause: 10252 };
+        var kc = codes[p.key]; if (!kc) throw new Error('Unknown key');
+        var ev = document.createEvent('Event'); ev.initEvent('keydown', true, true); ev.keyCode = kc; ev.which = kc;
+        try { Object.defineProperty(ev, 'keyCode', { get: function () { return kc; } }); } catch (e) {}
+        document.dispatchEvent(ev); return 'Pressed ' + p.key;
+      }
+      case 'sendLogs': Sup.wantLogs = true; Sup.wake = true; return 'Logs coming in the next check-in';
+      case 'setSetting': if (p.key === 'subLang') { S.subLang = String(p.value); save('subLang', S.subLang); return 'Subtitles: ' + S.subLang; } throw new Error('Unknown setting');
+      case 'openTitle': {
+        var id = String(p.id || '').trim();
+        return meta('movie', id).then(function (m) { return ['movie', m]; }, function () { return meta('series', id).then(function (m) { return ['series', m]; }); })
+          .then(function (r) { if (P.on) stopPlayer(); closeModal(); go('detail', { type: r[0], id: id, name: r[1].name }); return 'Opened ' + r[1].name; });
+      }
+    }
+    throw new Error('Unknown fix: ' + type);
+  }
+
   // ---- Keys -------------------------------------------------------------------------------------
   try {
     ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaFastForward', 'MediaRewind', 'MediaStop'].forEach(function (k) { tizen.tvinputdevice.registerKey(k); });
@@ -735,6 +862,8 @@
   // ---- Start ------------------------------------------------------------------------------------
   stack = [{ view: 'home', params: {} }];
   render();
-  if (S.auth.authKey) sync().then(function () { if (stack.length === 1 && stack[0].view === 'home') render(true); }).catch(function () {});
+  if (S.auth.authKey) sync().then(function () { if (stack.length === 1 && stack[0].view === 'home') render(true); }).catch(function (e) { report('stremio', 'Stremio sync failed: ' + e.message); });
+  slog('Nexus TV ' + VERSION + ' started');
+  setTimeout(supLoop, 3000);
   window.NexusTV = { version: VERSION };
 })();

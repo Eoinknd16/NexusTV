@@ -34,3 +34,22 @@ The Fire TV app is released here too, under [Releases](../../releases): `nexustv
 - Its source is shared with the phone app in [ClashPointNexus-Android](https://github.com/Eoinknd16/ClashPointNexus-Android) (the `tv` flavour).
 - `.github/workflows/firetv.yml` checks for a new Nexus version every hour. When there is one, it builds the Fire TV APK from that exact source and publishes it here.
 - The Fire TV app's built-in updater checks this repo.
+
+## Remote support (`support-server/`)
+
+Both TV apps (Fire TV and Samsung) check in with a small server on the VPS at `https://support.clashpointgames.com`. From the **Family TVs** screen in Nexus on your phone, or from `https://support.clashpointgames.com/admin`, you can:
+
+- **See each TV:** whether it's online, which app version it runs, what's on screen, what's playing, its Stremio login, its addons, and recent problems (failed streams, crashes, sync errors).
+- **Send fixes to it:**
+  - show a message on screen
+  - re-sync Stremio
+  - add or remove addons (this changes their Stremio account too)
+  - clear the cache, restart, or reset the app
+  - check for an update
+  - fetch its logs
+  - open a title
+  - drive it with a remote control: go "live" and key presses arrive in about 2 seconds
+
+New TVs show up as "New" and must be approved before they accept fixes.
+
+Install or update the server with `install-support.bat` (in your oracle folder). It prints the admin key you enter in the phone app or the web page.

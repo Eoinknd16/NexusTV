@@ -1,0 +1,9 @@
+services:
+  nexus-support:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:3460:3460"
+    volumes:
+      - ./data:/app/data
