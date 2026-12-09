@@ -135,3 +135,7 @@ video::cue{font-size:44px;background:rgba(0,0,0,.55);color:#fff}
 .row{content-visibility:auto;contain-intrinsic-size:auto 470px;contain:layout style}
 .strip{contain:paint}
 .card .poster{contain:strict}
+/* Watched ticks */
+.card .poster .tick{position:absolute;top:10px;right:10px;width:38px;height:38px;border-radius:50%;background:var(--good);color:#06120a;font-size:24px;font-weight:900;display:flex;align-items:center;justify-content:center;z-index:1}
+.ep.done .w{color:var(--good);font-weight:700}
+.ep.done img{opacity:.55}
