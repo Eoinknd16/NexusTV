@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.3.8';
+  var VERSION = window.NX_CODE_VERSION || '0.3.9';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -905,6 +905,14 @@
       r.appendChild(rm); ad.appendChild(r);
     });
 
+    // Version + update now (the TV normally updates itself on the next start).
+    var up = el('div', 'panel'); inner.appendChild(up);
+    up.innerHTML = '<h3>Nexus TV ' + esc(VERSION) + '</h3><p>Updates download by themselves and are used the next time Nexus TV starts.</p>';
+    if (window.NX_UPDATE) up.appendChild(button('Check for updates now', true, function () {
+      toast('Checking…');
+      window.NX_UPDATE(true).then(function (msg) { toast(msg, 4000); }, function (e) { toast('Couldn\'t check: ' + e.message, 4000); });
+    }));
+
     // Theme: the same community themes as the PC and phone apps.
     var tp = el('div', 'panel'); inner.appendChild(tp);
     tp.innerHTML = '<h3>Theme</h3><p>Themes shared by Nexus users (the same ones as on the PC and phone). Current: <b>' + esc(S.theme && S.theme.name || 'Nexus') + '</b></p>';
@@ -1380,5 +1388,14 @@
   // Pick up progress from other devices now and then (not while playing).
   setInterval(function () { if (S.auth.authKey && !P.on && !document.hidden) sync().catch(function () {}); }, 10 * 60 * 1000);
   setTimeout(supLoop, 3000);
+  // TVs keep apps paused in the background instead of closing them, so check for updates whenever
+  // Nexus TV comes back to the screen, and switch to a newer version straight away if one's ready.
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden || !window.NX_UPDATE || P.on) return;
+    window.NX_UPDATE(false).then(function () {
+      var c = null; try { c = JSON.parse(localStorage.getItem('nx.code') || 'null'); } catch (e) {}
+      if (c && c.version && c.version !== VERSION && !P.on) location.reload();
+    }, function () {});
+  });
   window.NexusTV = { version: VERSION };
 })();
