@@ -1,4 +1,4 @@
-:root{--bg:#060810;--panel:rgba(16,22,34,.82);--line:rgba(64,224,255,.18);--text:#e8eef6;--muted:#7d8899;--cyan:#40e0ff;--mag:#b06bff;--amber:#ffb020;--danger:#ff4d5e;--good:#5dffa0}
+:root{--ease:cubic-bezier(.22,.9,.24,1);--glide:.34s;--bg:#060810;--panel:rgba(16,22,34,.82);--line:rgba(64,224,255,.18);--text:#e8eef6;--muted:#7d8899;--cyan:#40e0ff;--mag:#b06bff;--amber:#ffb020;--danger:#ff4d5e;--good:#5dffa0}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:1920px;height:1080px;overflow:hidden;background:var(--bg);color:var(--text);font-family:"Samsung One","SamsungOne",Inter,Roboto,Arial,sans-serif}
 #stars{position:fixed;inset:0;width:1920px;height:1080px;z-index:0}
@@ -7,7 +7,8 @@ header{display:flex;align-items:center;gap:40px;padding:36px 80px 10px}
 .brand{font-size:34px;font-weight:800;letter-spacing:8px;color:var(--cyan)}
 .brand span{color:var(--text);font-weight:300}
 #tabs{display:flex;gap:14px;flex:1}
-.tab{padding:12px 28px;border-radius:30px;font-size:24px;color:var(--muted);border:2px solid transparent}
+.tab{padding:12px 28px;border-radius:30px;font-size:24px;color:var(--muted);border:2px solid transparent;transition:color .2s,background-color .2s,transform .25s var(--ease)}
+.tab.focus{transform:scale(1.06)}
 .tab.on{color:var(--text);background:rgba(64,224,255,.12)}
 .clock{font-size:30px;font-weight:300;color:var(--muted)}
 main#view{flex:1;overflow:hidden;position:relative}
@@ -15,21 +16,25 @@ main#view{flex:1;overflow:hidden;position:relative}
 .row{margin:10px 0 10px}
 .row h2{font-size:26px;font-weight:600;letter-spacing:1px;margin:0 80px 14px;color:var(--text)}
 .row h2 small{color:var(--muted);font-weight:400;font-size:20px;margin-left:12px}
-.scroller>div{position:relative;transition:transform .15s;will-change:transform}
-.strip{position:relative;display:flex;gap:22px;padding:26px 80px 20px;overflow:hidden}
-.card{flex:0 0 auto;width:220px;border-radius:16px;position:relative;transition:transform .12s;will-change:transform}
-.card .poster{width:220px;height:330px;border-radius:16px;background:#111a28;border:3px solid transparent;display:flex;align-items:flex-end;padding:12px;font-size:20px;font-weight:600;overflow:hidden;position:relative}
-.card .poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.scroller>div{position:relative;transition:transform var(--glide) var(--ease);will-change:transform;backface-visibility:hidden}
+.strip{position:relative;padding:26px 80px 20px;overflow:hidden}
+.track{position:relative;display:flex;gap:22px;transition:transform var(--glide) var(--ease);will-change:transform;backface-visibility:hidden}
+.card{flex:0 0 auto;width:220px;border-radius:16px;position:relative;transition:transform .26s var(--ease)}
+.card:after{content:"";position:absolute;left:-5px;top:-5px;width:230px;height:340px;border-radius:20px;border:4px solid var(--cyan);opacity:0;transition:opacity .2s;pointer-events:none}
+.card.wide:after{width:410px;height:235px}
+.card.focus:after{opacity:1}
+.card .poster{width:220px;height:330px;border-radius:16px;background:#111a28;display:flex;align-items:flex-end;padding:12px;font-size:20px;font-weight:600;overflow:hidden;position:relative}
+.card .poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .35s}
+.card .poster img.in{opacity:1}
 .card.wide{width:400px}.card.wide .poster{width:400px;height:225px}
-.card .name{font-size:20px;margin-top:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .name{font-size:20px;margin-top:10px;color:var(--muted);transition:color .2s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .bar{position:absolute;left:10px;right:10px;top:310px;height:6px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden}
 .card.wide .bar{top:205px}
 .card .bar i{display:block;height:100%;background:var(--cyan)}
 .focus{outline:none}
 .card.focus{transform:scale(1.08);z-index:2}
-.card.focus .poster{border-color:var(--cyan)}
 .card.focus .name{color:var(--text)}
-.btn{display:inline-flex;align-items:center;gap:12px;padding:16px 34px;border-radius:40px;font-size:24px;font-weight:600;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.1);color:var(--text)}
+.btn{transition:transform .22s var(--ease),background-color .15s,border-color .15s;display:inline-flex;align-items:center;gap:12px;padding:16px 34px;border-radius:40px;font-size:24px;font-weight:600;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.1);color:var(--text)}
 .btn.primary{background:var(--cyan);color:#041018;border-color:var(--cyan)}
 .btn.focus,.tab.focus,.item.focus,.ep.focus,.chip.focus,input.focus{border-color:var(--cyan)!important;outline:3px solid var(--cyan);outline-offset:0}
 .btn.primary.focus{outline:4px solid #fff}
@@ -52,8 +57,8 @@ main#view{flex:1;overflow:hidden;position:relative}
 .chip{padding:10px 22px;border-radius:24px;font-size:22px;background:rgba(255,255,255,.07);border:2px solid transparent}
 .chip.on{background:rgba(64,224,255,.18);color:var(--cyan)}
 .list{flex:1;overflow:hidden;position:relative}
-.list-inner{position:absolute;left:0;right:0;top:0;transition:transform .15s;will-change:transform}
-.ep,.item{display:flex;gap:20px;align-items:center;padding:14px 18px;border-radius:16px;margin-bottom:10px;background:var(--panel);border:2px solid rgba(255,255,255,.05)}
+.list-inner{position:absolute;left:0;right:0;top:0;transition:transform var(--glide) var(--ease);will-change:transform;backface-visibility:hidden}
+.ep,.item{transition:transform .22s var(--ease),border-color .15s;display:flex;gap:20px;align-items:center;padding:14px 18px;border-radius:16px;margin-bottom:10px;background:var(--panel);border:2px solid rgba(255,255,255,.05)}
 .ep img{width:210px;height:118px;border-radius:10px;object-fit:cover;background:#111a28;flex:0 0 auto}
 .ep .t{font-size:24px;font-weight:600}
 .ep .s{font-size:19px;color:var(--muted);margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -108,3 +113,20 @@ video::cue{font-size:44px;background:rgba(0,0,0,.55);color:#fff}
 .ep .d .soon{color:var(--amber)}
 .backdrop{will-change:auto}
 .paircode{font-size:72px;font-weight:800;letter-spacing:10px;color:var(--cyan);margin:6px 0 18px;min-height:20px}
+
+/* Motion: transforms and opacity only, so the TV's GPU does the work. */
+.btn.focus,.chip.focus{transform:scale(1.05)}
+.ep.focus,.item.focus{transform:translateX(10px)}
+#view.enter{animation:viewIn .32s var(--ease)}
+@keyframes viewIn{from{opacity:0;transform:translate3d(0,18px,0)}to{opacity:1;transform:none}}
+#modal:not(.hidden) .dialog{animation:popIn .26s var(--ease)}
+@keyframes popIn{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+#toast:not(.hidden){animation:toastIn .3s var(--ease)}
+@keyframes toastIn{from{opacity:0;transform:translate(-50%,20px)}to{opacity:1;transform:translate(-50%,0)}}
+.card.bump-left{animation:bumpL .26s var(--ease)}.card.bump-right{animation:bumpR .26s var(--ease)}
+.card.bump-down{animation:bumpD .26s var(--ease)}.card.bump-up{animation:bumpU .26s var(--ease)}
+@keyframes bumpL{0%,100%{transform:scale(1.08)}40%{transform:scale(1.08) translateX(-10px)}}
+@keyframes bumpR{0%,100%{transform:scale(1.08)}40%{transform:scale(1.08) translateX(10px)}}
+@keyframes bumpU{0%,100%{transform:scale(1.08)}40%{transform:scale(1.08) translateY(-8px)}}
+@keyframes bumpD{0%,100%{transform:scale(1.08)}40%{transform:scale(1.08) translateY(8px)}}
+#osd{will-change:opacity}

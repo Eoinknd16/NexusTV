@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.3.1';
+  var VERSION = window.NX_CODE_VERSION || '0.3.2';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -219,17 +219,22 @@
   }
   function setFocus(e, noScroll) {
     if (!e) return;
+    // Read layout before touching classes so a key press costs one style pass, not two.
+    if (!noScroll) reveal(e);
     if (F.cur) F.cur.classList.remove('focus');
     F.cur = e; e.classList.add('focus');
     if (e.tagName === 'INPUT') { /* keyboard only on OK */ } else if (document.activeElement && document.activeElement.tagName === 'INPUT') document.activeElement.blur();
-    if (!noScroll) reveal(e);
     if (e.onfocusin2) e.onfocusin2();
   }
   function reveal(e) {
     // Horizontal strips scroll themselves; vertical scrollers are moved by transform.
-    var strip = e.closest('.strip');
-    if (strip) {
-      strip.scrollLeft = Math.max(0, e.offsetLeft - 80);
+    // Both move by GPU transforms with an eased glide (scrollLeft/scrollTop repaint everything on TVs).
+    var track = e.parentNode && e.parentNode.classList && e.parentNode.classList.contains('track') ? e.parentNode : null;
+    if (track) {
+      var view = track.parentNode.clientWidth - 160;
+      var maxX = Math.max(0, track.scrollWidth - view);
+      var x = Math.min(maxX, Math.max(0, e.offsetLeft - 150));
+      if (track._x !== x) { track._x = x; track.style.transform = 'translate3d(' + (-x) + 'px,0,0)'; }
     }
     var sc = e.closest('.scroller, .list');
     if (sc) {
@@ -237,7 +242,8 @@
       var top = offsetWithin(e, inner);
       var target = Math.max(0, top - sc.clientHeight * 0.3);
       var max = Math.max(0, inner.scrollHeight - sc.clientHeight + 40);
-      inner.style.transform = 'translateY(' + (-Math.min(target, max)) + 'px)';
+      var y = Math.round(Math.min(target, max));
+      if (inner._y !== y) { inner._y = y; inner.style.transform = 'translate3d(0,' + (-y) + 'px,0)'; }
     }
   }
   function offsetWithin(e, ancestor) {
@@ -246,7 +252,45 @@
     return y;
   }
   function zoneOf(e) { return e.closest('#modal') ? 'modal' : e.closest('header') ? 'header' : 'view'; }
+  // Rows of cards are the hot path: neighbours are found directly instead of measuring the whole page.
+  function fastMove(dir) {
+    var c = F.cur;
+    if (!c || !c.classList.contains('card') || F.scope || !c.parentNode.classList.contains('track')) return false;
+    if (dir === 'left' || dir === 'right') {
+      var n = dir === 'left' ? c.previousElementSibling : c.nextElementSibling;
+      if (n && n.classList.contains('card')) setFocus(n);
+      else bump(dir);
+      return true;
+    }
+    var sec = c.closest('.row');
+    if (!sec) return false;
+    var other = sec;
+    do { other = dir === 'up' ? other.previousElementSibling : other.nextElementSibling; }
+    while (other && !(other.classList.contains('row') && other.querySelector('.track > .card')));
+    if (!other) {
+      if (dir === 'up') { var t = $('#tabs .tab.on'); if (t) setFocus(t); return true; }
+      bump(dir); return true;
+    }
+    // Same column on screen: pick the card whose centre is nearest the current one's.
+    var a = c.getBoundingClientRect(), ax = a.left + a.width / 2, best = null, bd = 1e9;
+    var cards = other.querySelector('.track').children;
+    for (var i = 0; i < cards.length; i++) {
+      var b = cards[i].getBoundingClientRect(), d = Math.abs(b.left + b.width / 2 - ax);
+      if (d < bd) { bd = d; best = cards[i]; } else if (best && b.left > ax) break;
+    }
+    if (best) setFocus(best);
+    return true;
+  }
+  // A tiny nudge when there's nowhere further to go, so the press still feels answered.
+  function bump(dir) {
+    var c = F.cur; if (!c) return;
+    c.classList.remove('bump-left', 'bump-right', 'bump-up', 'bump-down');
+    void c.offsetWidth;
+    c.classList.add('bump-' + dir);
+    clearTimeout(c._bt); c._bt = setTimeout(function () { c.classList.remove('bump-' + dir); }, 260);
+  }
   function move(dir) {
+    if (fastMove(dir)) return;
     var all = focusables();
     // Stay in the same area (rows, menu, pop-up); only leave it when there's nothing further that way.
     var z = F.cur ? zoneOf(F.cur) : 'view';
@@ -291,7 +335,7 @@
     if (!$('#modal').classList.contains('hidden')) { closeModal(); return; }
     // In the rows, Back first jumps up to the menu (and the rows back to the top).
     if (stack.length === 1 && F.cur && zoneOf(F.cur) === 'view') {
-      var inner = $('#view .scroller > div'); if (inner) inner.style.transform = 'translateY(0)';
+      var inner = $('#view .scroller > div'); if (inner) { inner._y = 0; inner.style.transform = 'translate3d(0,0,0)'; }
       var t = $('#tabs .tab.on'); if (t) { setFocus(t); return; }
     }
     if (stack.length > 1) { stack.pop(); render(true); return; }
@@ -306,6 +350,7 @@
     renderTabs(top.view === 'home');
     var seq = ++renderSeq;
     VIEWS[top.view](v, top.params, seq);
+    v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter');
     pendingFocus = restore && top.focusId || null;
     setTimeout(function () {
       if (seq !== renderSeq || F.cur) return;
@@ -313,7 +358,7 @@
       if (want) { pendingFocus = null; setFocus(want); return; }
       // Home rows load a moment later and take the focus themselves; until then park on the tab.
       var first = focusables()[0];
-      if (first) { setFocus(first); if (first.classList.contains('tab')) first.dataset.auto = '1'; }
+      if (first) { setFocus(first); if (first.classList.contains('tab')) { first.dataset.auto = '1'; KEYQ.auto = true; } }
     }, 30);
   }
   function renderTabs(show) {
@@ -341,7 +386,7 @@
     c.setAttribute('data-f', ''); c.dataset.row = opts.row || '1';
     var img = opts.wide ? (m.background || m.poster) : m.poster;
     var p = el('div', 'poster', img ? '' : esc(m.name));
-    if (img) { var im = new Image(); im.loading = 'lazy'; im.decoding = 'async'; im.alt = ''; im.src = img; im.onerror = function () { im.remove(); p.textContent = m.name; }; p.appendChild(im); }
+    if (img) { var im = new Image(); im.loading = 'lazy'; im.decoding = 'async'; im.alt = ''; im.onload = function () { im.className = 'in'; }; im.src = img; im.onerror = function () { im.remove(); p.textContent = m.name; }; p.appendChild(im); }
     c.appendChild(p);
     c.appendChild(el('div', 'name', esc(opts.label || m.name)));
     if (opts.progress != null) { var b = el('div', 'bar'); b.innerHTML = '<i style="width:' + Math.round(opts.progress * 100) + '%"></i>'; c.appendChild(b); }
@@ -356,18 +401,19 @@
     var r = el('section', 'row');
     r.innerHTML = '<h2>' + esc(title) + '</h2>';
     var strip = el('div', 'strip'); r.appendChild(strip);
-    strip.innerHTML = '<div class="loading">Loading…</div>';
+    var track = el('div', 'track'); strip.appendChild(track);
+    track.innerHTML = '<div class="loading">Loading…</div>';
     parent.appendChild(r);
     var eager = parent.children.length <= 3;
     if (rowObserver && !eager) { r._load = function () { fill(); }; rowObserver.observe(r); } else fill();
     function fill() {
     Promise.resolve().then(loader).then(function (items) {
-      strip.innerHTML = '';
+      track.innerHTML = '';
       if (!items || !items.length) { r.remove(); return; }
       var rid = 'r_' + title.replace(/[^a-z0-9]/gi, '');
       var frag = document.createDocumentFragment();
       items.slice(0, 30).forEach(function (m, i) { frag.appendChild(card(m.meta || m, Object.assign({ row: rid }, opts, m.opts || {}), i)); });
-      strip.appendChild(frag);
+      track.appendChild(frag);
       var want = pendingFocus && document.getElementById(pendingFocus);
       if (want) { pendingFocus = null; setFocus(want); }
       else if (!F.cur || F.cur.classList.contains('tab')) {
@@ -673,7 +719,11 @@
     var codeBox = el('div', 'paircode', ''); pp.appendChild(codeBox);
     var pb = button('Show a pairing code', true, function () {
       codeBox.textContent = '…';
-      pairCode().then(function (j) { codeBox.textContent = j.code.slice(0, 3) + ' ' + j.code.slice(3); toast('Code works for 10 minutes'); }, function (e) { codeBox.textContent = ''; toast('Couldn\'t get a code: ' + e.message, 4000); });
+      pairCode().then(function (j) { codeBox.textContent = j.code.slice(0, 3) + ' ' + j.code.slice(3); toast('Code works for 10 minutes'); }, function (e) {
+        codeBox.textContent = '';
+        var why = /fetch|network|load/i.test(e.message || '') ? 'Can\'t reach the Nexus server (support.clashpointgames.com). Check the TV\'s internet; if that\'s fine, the server is down.' : 'Couldn\'t get a code: ' + e.message;
+        report('support', why); toast(why, 6000);
+      });
     });
     pp.appendChild(pb);
 
@@ -1059,6 +1109,8 @@
   try {
     ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaFastForward', 'MediaRewind', 'MediaStop'].forEach(function (k) { tizen.tvinputdevice.registerKey(k); });
   } catch (e) {}
+  var KEYQ = { dir: null, raf: 0, auto: true };
+  var raf = window.requestAnimationFrame ? window.requestAnimationFrame.bind(window) : function (f) { return setTimeout(f, 16); };
   document.addEventListener('keydown', function (e) {
     var k = e.keyCode;
     if (e.isTrusted) Sup.lastInput = Date.now(); // the phone uses this to tell which screen is in use
@@ -1072,7 +1124,14 @@
     if (inInput) return; // let the TV keyboard work
     if (P.on && $('#modal').classList.contains('hidden')) { if (playerKey(k)) e.preventDefault(); return; }
     var dirs = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
-    if (dirs[k]) { e.preventDefault(); Array.prototype.forEach.call(document.querySelectorAll('[data-auto]'), function (x) { delete x.dataset.auto; }); move(dirs[k]); return; }
+    if (dirs[k]) {
+      e.preventDefault();
+      if (KEYQ.auto) { KEYQ.auto = false; Array.prototype.forEach.call(document.querySelectorAll('[data-auto]'), function (x) { delete x.dataset.auto; }); }
+      // Holding a direction fires keys faster than a TV can draw: handle at most one per frame.
+      KEYQ.dir = dirs[k];
+      if (!KEYQ.raf) KEYQ.raf = raf(function () { KEYQ.raf = 0; var d = KEYQ.dir; KEYQ.dir = null; if (d) move(d); });
+      return;
+    }
     if (k === 13) { e.preventDefault(); if (F.cur) F.cur.click(); }
   });
   // Mouse / pointer remotes: hover focuses, click activates.
