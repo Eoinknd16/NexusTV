@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.3.5';
+  var VERSION = window.NX_CODE_VERSION || '0.3.6';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -190,7 +190,16 @@
     ['--bg', '--panel', '--line', '--text', '--muted', '--cyan', '--mag'].forEach(function (k) { r.removeProperty(k); });
     document.body.style.backgroundImage = '';
     var stars = $('#stars'); if (stars) stars.style.opacity = '';
+    document.body.className = document.body.className.replace(/\b(ps|fx|rt)-\S+|\bno-titles\b/g, '').trim();
+    r.removeProperty('--pr');
     if (!t) return;
+    // Movies & shows layout from media themes.
+    var md = t.media || {};
+    if (md.posterSize === 'small' || md.posterSize === 'large') document.body.classList.add('ps-' + md.posterSize);
+    if (md.posterRadius != null) r.setProperty('--pr', md.posterRadius + 'px');
+    if (md.titles === false) document.body.classList.add('no-titles');
+    if (md.focus && md.focus !== 'lift') document.body.classList.add('fx-' + md.focus);
+    if (md.rowTitle === 'caps' || md.rowTitle === 'light') document.body.classList.add('rt-' + md.rowTitle);
     var c = t.colors || {};
     if (c.bg) r.setProperty('--bg', c.bg);
     if (c.panel) r.setProperty('--panel', rgba(c.panel, 0.82));
@@ -199,10 +208,12 @@
     if (c.text) r.setProperty('--text', c.text);
     if (c.muted) r.setProperty('--muted', c.muted);
     // The theme's picture becomes the backdrop (dimmed); plain themes keep a flat colour.
-    if (t.hero) { document.body.style.backgroundImage = 'linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,.7)),url("' + t.hero + '")'; document.body.style.backgroundSize = 'cover'; if (stars) stars.style.opacity = '0'; }
+    var n = parseInt(String(c.bg || '#000000').slice(1), 16), light = (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) > 140;
+    var veil = light ? 'rgba(255,255,255,.45),rgba(255,255,255,.6)' : 'rgba(0,0,0,.55),rgba(0,0,0,.7)';
+    if (t.hero) { document.body.style.backgroundImage = 'linear-gradient(' + veil + '),url("' + t.hero + '")'; document.body.style.backgroundSize = 'cover'; if (stars) stars.style.opacity = '0'; }
     else if (t.backdrop === 'plain' && stars) stars.style.opacity = '0';
   }
-  function setTheme(t) { S.theme = t ? { folder: t.folder, name: t.name, colors: t.colors, hero: t.hero, backdrop: t.backdrop } : null; save('theme', S.theme); applyTheme(S.theme); }
+  function setTheme(t) { S.theme = t ? { folder: t.folder, name: t.name, colors: t.colors, hero: t.hero, backdrop: t.backdrop, media: t.media } : null; save('theme', S.theme); applyTheme(S.theme); }
 
   // ---- Watched ticks: finished here, or on Stremio / another Nexus (Stremio's watched bitfield) ----
   function isWatched(id) { return !!S.watched[id]; }
@@ -820,7 +831,12 @@
       tg.appendChild(b);
     }
     themeBtn(null, 'Nexus (default)');
-    themeList().then(function (list) { list.forEach(function (t) { themeBtn(t, t.name + (t.author ? ' · ' + t.author : '')); }); },
+    // Made for this screen first (movies & TV themes), then the rest.
+    themeList().then(function (list) {
+      list.filter(function (t) { return (t.platforms || ['samsung']).indexOf('samsung') >= 0; })
+        .sort(function (a, b) { return (b.category === 'media') - (a.category === 'media'); })
+        .forEach(function (t) { themeBtn(t, t.name + (t.author && t.author !== 'Nexus' ? ' · ' + t.author : '')); });
+    },
       function () { tg.appendChild(el('p', '', 'Couldn\'t load community themes.')); });
 
     // Pair a phone: control this TV from Nexus on your phone (play, pause, seek, send shows/movies).
