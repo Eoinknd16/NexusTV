@@ -166,7 +166,7 @@ async function handle(req, res) {
       const st = d.status || {};
       return send(res, 200, {
         name: d.name, platform: d.platform, online: now() - d.lastSeen < 60_000 || waiters.has(d.id), statusAt: d.statusAt || 0,
-        screen: st.screen || '', playing: st.playing || null, version: d.version,
+        screen: st.screen || '', playing: st.playing || null, version: d.version, lastInputAt: st.lastInputAt || 0,
         results: d.commands.filter((c) => c.doneAt && now() - c.doneAt < 30_000).map((c) => ({ id: c.id, type: c.type, ok: c.ok, result: c.result })),
       });
     }
