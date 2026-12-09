@@ -1394,7 +1394,8 @@
     if (document.hidden || !window.NX_UPDATE || P.on) return;
     window.NX_UPDATE(false).then(function () {
       var c = null; try { c = JSON.parse(localStorage.getItem('nx.code') || 'null'); } catch (e) {}
-      if (c && c.version && c.version !== VERSION && !P.on) location.reload();
+      var newer = c && c.version && c.version.split('.').map(Number).reduce(function (d, n, i) { return d || (n - (+VERSION.split('.')[i] || 0)); }, 0) > 0;
+      if (newer && !P.on) location.reload();
     }, function () {});
   });
   window.NexusTV = { version: VERSION };
