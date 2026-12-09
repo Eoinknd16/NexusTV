@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.3.6';
+  var VERSION = window.NX_CODE_VERSION || '0.3.7';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -190,7 +190,7 @@
     ['--bg', '--panel', '--line', '--text', '--muted', '--cyan', '--mag'].forEach(function (k) { r.removeProperty(k); });
     document.body.style.backgroundImage = '';
     var stars = $('#stars'); if (stars) stars.style.opacity = '';
-    document.body.className = document.body.className.replace(/\b(ps|fx|rt)-\S+|\bno-titles\b/g, '').trim();
+    document.body.className = document.body.className.replace(/\b(ps|fx|rt|tr|hd|ly)-\S+|\bno-titles\b/g, '').trim();
     r.removeProperty('--pr');
     if (!t) return;
     // Movies & shows layout from media themes.
@@ -200,6 +200,21 @@
     if (md.titles === false) document.body.classList.add('no-titles');
     if (md.focus && md.focus !== 'lift') document.body.classList.add('fx-' + md.focus);
     if (md.rowTitle === 'caps' || md.rowTitle === 'light') document.body.classList.add('rt-' + md.rowTitle);
+    if (md.cards === 'compact') document.body.classList.add('ps-small');
+    if (md.cards === 'landscape') document.body.classList.add('ps-land');
+    if (md.transition) document.body.classList.add('tr-' + md.transition);
+    if (md.header) document.body.classList.add('hd-' + md.header);
+    if (md.layout === 'hero') document.body.classList.add('ly-hero');
+    // The theme's typeface, from Google Fonts (falls back to the TV's own font if it can't load).
+    var fl = $('#themeFont'); if (fl) fl.remove();
+    document.body.style.fontFamily = '';
+    if (t.font) {
+      var fam = t.font === 'JetBrainsMono' ? 'JetBrains Mono' : t.font === 'Playfair' ? 'Playfair Display' : t.font === 'SpaceGrotesk' ? 'Space Grotesk' : t.font;
+      fl = document.createElement('link'); fl.id = 'themeFont'; fl.rel = 'stylesheet';
+      fl.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(fam) + ':wght@300;400;600;800&display=swap';
+      document.head.appendChild(fl);
+      document.body.style.fontFamily = '"' + fam + '","Samsung One",Roboto,Arial,sans-serif';
+    }
     var c = t.colors || {};
     if (c.bg) r.setProperty('--bg', c.bg);
     if (c.panel) r.setProperty('--panel', rgba(c.panel, 0.82));
@@ -213,7 +228,7 @@
     if (t.hero) { document.body.style.backgroundImage = 'linear-gradient(' + veil + '),url("' + t.hero + '")'; document.body.style.backgroundSize = 'cover'; if (stars) stars.style.opacity = '0'; }
     else if (t.backdrop === 'plain' && stars) stars.style.opacity = '0';
   }
-  function setTheme(t) { S.theme = t ? { folder: t.folder, name: t.name, colors: t.colors, hero: t.hero, backdrop: t.backdrop, media: t.media } : null; save('theme', S.theme); applyTheme(S.theme); }
+  function setTheme(t) { S.theme = t ? { folder: t.folder, name: t.name, colors: t.colors, hero: t.hero, backdrop: t.backdrop, media: t.media, font: t.font } : null; save('theme', S.theme); applyTheme(S.theme); }
 
   // ---- Watched ticks: finished here, or on Stremio / another Nexus (Stremio's watched bitfield) ----
   function isWatched(id) { return !!S.watched[id]; }
@@ -369,7 +384,7 @@
     do { other = dir === 'up' ? other.previousElementSibling : other.nextElementSibling; }
     while (other && !(other.classList.contains('row') && other.querySelector('.track > .card')));
     if (!other) {
-      if (dir === 'up') { var t = $('#tabs .tab.on'); if (t) setFocus(t); return true; }
+      if (dir === 'up') { var hp = $('#hero-play'); if (hp && sec.previousElementSibling && sec.previousElementSibling.classList.contains('hero')) { setFocus(hp); return true; } var t = $('#tabs .tab.on'); if (t) setFocus(t); return true; }
       bump(dir); return true;
     }
     // Same column on screen: pick the card whose centre is nearest the current one's.
@@ -482,19 +497,53 @@
   // ---- Cards & rows -----------------------------------------------------------------------------
   function card(m, opts, idx) {
     opts = opts || {};
-    var c = el('div', 'card' + (opts.wide ? ' wide' : ''));
+    var land = !opts.wide && (S.theme && S.theme.media || {}).cards === 'landscape';
+    var c = el('div', 'card' + (opts.wide ? ' wide' : '') + (land ? ' land' : ''));
     c.id = (opts.row || 'c') + '_' + (idx || 0);
     c.setAttribute('data-f', ''); c.dataset.row = opts.row || '1';
-    var img = opts.wide ? (m.background || m.poster) : m.poster;
+    var img = opts.wide ? (m.background || m.poster) : land ? artOf(m) : m.poster;
     var p = el('div', 'poster', img ? '' : esc(m.name));
     if (img) { var im = new Image(); im.loading = 'lazy'; im.decoding = 'async'; im.alt = ''; im.onload = function () { im.className = 'in'; }; im.src = img; im.onerror = function () { im.remove(); p.textContent = m.name; }; p.appendChild(im); }
     if (isWatched(m.id)) p.appendChild(el('div', 'tick', '✓'));
+    if (land) p.appendChild(el('div', 'ltitle', esc(opts.label || m.name)));
     c.appendChild(p);
     c.appendChild(el('div', 'name', esc(opts.label || m.name)));
     if (opts.progress != null) { var b = el('div', 'bar'); b.innerHTML = '<i style="width:' + Math.round(opts.progress * 100) + '%"></i>'; c.appendChild(b); }
     c.onclick = opts.onclick || function () { go('detail', { type: m.type, id: m.id, name: m.name, poster: m.poster }); };
     return c;
   }
+  // ---- Featured banner --------------------------------------------------------------------------
+  var HERO = { el: null, items: null, i: 0, t: 0 };
+  function artOf(m) { return m.background || (/^tt/.test(m.id) ? 'https://images.metahub.space/background/large/' + m.id + '/img' : m.poster); }
+  function fillHero(items) {
+    if (!items.length) return;
+    HERO.items = items; HERO.i = 0;
+    var h = HERO.el;
+    h.innerHTML = '<div class="hbg a"></div><div class="hbg b"></div><div class="hshade"></div><div class="hbody"><img class="hlogo"><div class="htitle"></div><div class="hmeta"></div><div class="hbtns"></div><div class="hdots"></div></div>';
+    var play = button('▶  Play', true, function () { var m = HERO.items[HERO.i]; go('detail', { type: m.type, id: m.id, name: m.name, poster: m.poster }); });
+    var info = button('ⓘ  Details', false, function () { var m = HERO.items[HERO.i]; go('detail', { type: m.type, id: m.id, name: m.name, poster: m.poster }); });
+    play.id = 'hero-play'; info.id = 'hero-info';
+    $('.hbtns', h).appendChild(play); $('.hbtns', h).appendChild(info);
+    $('.hdots', h).innerHTML = items.map(function () { return '<i></i>'; }).join('');
+    showHero(0);
+    // Start on Play (until you've pressed something yourself).
+    setTimeout(function () { if (KEYQ.auto && document.body.contains(play) && (!F.cur || F.cur.classList.contains('card') || F.cur.classList.contains('tab'))) setFocus(play); }, 0);
+    clearInterval(HERO.t);
+    HERO.t = setInterval(function () { if (!document.body.contains(h)) { clearInterval(HERO.t); return; } if (P.on) return; showHero((HERO.i + 1) % HERO.items.length); }, 8000);
+  }
+  function showHero(i) {
+    var h = HERO.el, m = HERO.items[i]; HERO.i = i;
+    // Two layers cross-fade so the picture never flashes.
+    var a = $('.hbg.a', h), b = $('.hbg.b', h), front = a.classList.contains('on') ? b : a, back = front === a ? b : a;
+    front.style.backgroundImage = 'url("' + artOf(m) + '")'; front.classList.add('on'); back.classList.remove('on');
+    var logo = $('.hlogo', h), title = $('.htitle', h);
+    title.textContent = m.name; title.style.display = 'none';
+    if (/^tt/.test(m.id)) { logo.style.display = ''; logo.onerror = function () { logo.style.display = 'none'; title.style.display = ''; }; logo.src = 'https://images.metahub.space/logo/medium/' + m.id + '/img'; }
+    else { logo.style.display = 'none'; title.style.display = ''; }
+    $('.hmeta', h).textContent = [m.releaseInfo || m.year, (m.genres || m.genre || []).slice(0, 3).join(' · '), m.imdbRating ? '★ ' + m.imdbRating : ''].filter(Boolean).join('   •   ');
+    Array.prototype.forEach.call($('.hdots', h).children, function (d, j) { d.className = j === i ? 'on' : ''; });
+  }
+
   // Rows only fetch and build when they come near the screen (TVs have slow CPUs).
   var rowObserver = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(function (entries) {
     entries.forEach(function (en) { if (en.isIntersecting && en.target._load) { var f = en.target._load; en.target._load = null; rowObserver.unobserve(en.target); f(); } });
@@ -516,6 +565,7 @@
       var frag = document.createDocumentFragment();
       items.slice(0, 30).forEach(function (m, i) { frag.appendChild(card(m.meta || m, Object.assign({ row: rid }, opts, m.opts || {}), i)); });
       track.appendChild(frag);
+      if (HERO.el && !HERO.items && document.body.contains(HERO.el)) fillHero(items.slice(0, 6).map(function (m) { return m.meta || m; }));
       var want = pendingFocus && document.getElementById(pendingFocus);
       if (want) { pendingFocus = null; setFocus(want); }
       else if (!F.cur || F.cur.classList.contains('tab')) {
@@ -611,6 +661,9 @@
     if (!S.addons.some(function (a) { return a.resources.indexOf('stream') >= 0; })) {
       inner.appendChild(el('div', 'empty', 'Browse all you like, but nothing plays until you have a stream addon. Go to <b>Settings</b> and log in to Stremio (your addons come across), or add an addon URL.'));
     }
+    // Featured banner (themes with layout "hero"): fills from the first row that loads.
+    if ((S.theme && S.theme.media || {}).layout === 'hero') { var hero = el('section', 'hero'); inner.appendChild(hero); HERO.el = hero; HERO.items = null; }
+    else HERO.el = null;
     rowsFor(type).filter(function (d) { return d.on; }).forEach(function (d) {
       if (d.key === 'continue') {
         var cont = continueItems().filter(function (c) { return c.meta.type === type; });
