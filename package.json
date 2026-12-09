@@ -1,7 +1,7 @@
 {
   "name": "nexustv",
   "appName": "Nexus TV",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Nexus TV for Samsung (Tizen) TVs via TizenBrew: Stremio-addon movies & shows with a remote-friendly sci-fi UI.",
   "packageType": "app",
   "appPath": "app/index.html",
