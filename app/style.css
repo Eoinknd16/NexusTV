@@ -139,3 +139,12 @@ video::cue{font-size:44px;background:rgba(0,0,0,.55);color:#fff}
 .card .poster .tick{position:absolute;top:10px;right:10px;width:38px;height:38px;border-radius:50%;background:var(--good);color:#06120a;font-size:24px;font-weight:900;display:flex;align-items:center;justify-content:center;z-index:1}
 .ep.done .w{color:var(--good);font-weight:700}
 .ep.done img{opacity:.55}
+/* Theme picker */
+.themes{display:flex;flex-wrap:wrap;gap:20px}
+.theme{width:280px;border-radius:16px;overflow:hidden;border:3px solid transparent;transition:transform .22s var(--ease),border-color .15s}
+.theme.on{border-color:var(--good)}
+.theme.focus{transform:scale(1.05);border-color:var(--cyan)}
+.theme .tp{height:150px;background-size:cover;background-position:center}
+.theme .tn{padding:12px 16px;font-size:20px;display:flex;justify-content:space-between;align-items:center;color:#eef2f8}
+.theme .tn i{display:inline-block;width:16px;height:16px;border-radius:50%;margin-left:6px}
+body{background-color:var(--bg)}

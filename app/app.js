@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.3.4';
+  var VERSION = window.NX_CODE_VERSION || '0.3.5';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -20,7 +20,8 @@
     addons: load('addons', []),          // [{name,url,resources,catalogs,types,idPrefixes,rules,logo}]
     library: load('library', []),        // Stremio library items [{id,type,name,poster,inLibrary}]
     progress: load('progress', {}),
-    watched: load('watched', {}),        // finished movie / episode ids -> 1 (ticks)      // videoId -> {pos,dur,at,itemId,type,name,poster,season,episode,epName}
+    watched: load('watched', {}),
+    theme: load('theme', null),         // community theme in use (colours, picture)        // finished movie / episode ids -> 1 (ticks)      // videoId -> {pos,dur,at,itemId,type,name,poster,season,episode,epName}
     subLang: load('subLang', 'eng'),
     tab: load('tab', 'movie'),
     rows: load('rows', {}),            // per tab: [{key, on}] in the order you chose
@@ -175,6 +176,33 @@
       }),
     ]);
   }
+
+  // ---- Themes: community theme store (github.com/Eoinknd16/ClashPointNexus-Themes, index.json) ----
+  var THEMES_INDEX = 'https://raw.githubusercontent.com/Eoinknd16/ClashPointNexus-Themes/main/index.json';
+  var themeCache = null;
+  function themeList() {
+    if (themeCache) return Promise.resolve(themeCache);
+    return fetch(THEMES_INDEX).then(function (r) { return r.json(); }).then(function (j) { themeCache = j.themes || []; return themeCache; });
+  }
+  function rgba(hex, a) { var n = parseInt(String(hex).slice(1), 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
+  function applyTheme(t) {
+    var r = document.documentElement.style;
+    ['--bg', '--panel', '--line', '--text', '--muted', '--cyan', '--mag'].forEach(function (k) { r.removeProperty(k); });
+    document.body.style.backgroundImage = '';
+    var stars = $('#stars'); if (stars) stars.style.opacity = '';
+    if (!t) return;
+    var c = t.colors || {};
+    if (c.bg) r.setProperty('--bg', c.bg);
+    if (c.panel) r.setProperty('--panel', rgba(c.panel, 0.82));
+    if (c.accent) { r.setProperty('--cyan', c.accent); r.setProperty('--line', rgba(c.accent, 0.18)); }
+    if (c.accent2) r.setProperty('--mag', c.accent2);
+    if (c.text) r.setProperty('--text', c.text);
+    if (c.muted) r.setProperty('--muted', c.muted);
+    // The theme's picture becomes the backdrop (dimmed); plain themes keep a flat colour.
+    if (t.hero) { document.body.style.backgroundImage = 'linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,.7)),url("' + t.hero + '")'; document.body.style.backgroundSize = 'cover'; if (stars) stars.style.opacity = '0'; }
+    else if (t.backdrop === 'plain' && stars) stars.style.opacity = '0';
+  }
+  function setTheme(t) { S.theme = t ? { folder: t.folder, name: t.name, colors: t.colors, hero: t.hero, backdrop: t.backdrop } : null; save('theme', S.theme); applyTheme(S.theme); }
 
   // ---- Watched ticks: finished here, or on Stremio / another Nexus (Stremio's watched bitfield) ----
   function isWatched(id) { return !!S.watched[id]; }
@@ -778,6 +806,23 @@
       r.appendChild(rm); ad.appendChild(r);
     });
 
+    // Theme: the same community themes as the PC and phone apps.
+    var tp = el('div', 'panel'); inner.appendChild(tp);
+    tp.innerHTML = '<h3>Theme</h3><p>Themes shared by Nexus users (the same ones as on the PC and phone). Current: <b>' + esc(S.theme && S.theme.name || 'Nexus') + '</b></p>';
+    var tg = el('div', 'themes'); tp.appendChild(tg);
+    function themeBtn(t, label) {
+      var b = el('div', 'theme' + ((S.theme && S.theme.folder) === (t && t.folder) ? ' on' : ''));
+      b.setAttribute('data-f', ''); b.id = 'th-' + (t ? t.folder.replace(/[^a-z0-9]/gi, '_') : 'default');
+      var c = t ? t.colors : { bg: '#060810', accent: '#40e0ff', accent2: '#b06bff' };
+      b.innerHTML = '<div class="tp" style="background:' + (t && t.preview ? 'url(\'' + esc(t.preview) + '\') center/cover,' : '') + 'linear-gradient(135deg,' + c.accent + ',' + c.accent2 + ')"></div>' +
+        '<div class="tn" style="background:' + c.bg + '">' + esc(label) + '<span><i style="background:' + c.accent + '"></i><i style="background:' + c.accent2 + '"></i></span></div>';
+      b.onclick = function () { setTheme(t); toast('Theme: ' + label); var id = b.id; render(); setTimeout(function () { var e = $('#' + id); if (e) setFocus(e); }, 60); };
+      tg.appendChild(b);
+    }
+    themeBtn(null, 'Nexus (default)');
+    themeList().then(function (list) { list.forEach(function (t) { themeBtn(t, t.name + (t.author ? ' · ' + t.author : '')); }); },
+      function () { tg.appendChild(el('p', '', 'Couldn\'t load community themes.')); });
+
     // Pair a phone: control this TV from Nexus on your phone (play, pause, seek, send shows/movies).
     var pp = el('div', 'panel'); inner.appendChild(pp);
     pp.innerHTML = '<h3>Control from your phone</h3><p>In Nexus on your phone, open <b>TV remote</b>, choose <b>Pair a TV</b> and type the code shown here.</p>';
@@ -1219,6 +1264,7 @@
   tick(); setInterval(tick, 10000);
 
   // ---- Start ------------------------------------------------------------------------------------
+  applyTheme(S.theme);
   stack = [{ view: 'home', params: {} }];
   render();
   if (S.auth.authKey) sync().then(function () { if (stack.length === 1 && stack[0].view === 'home') render(true); }).catch(function (e) { report('stremio', 'Stremio sync failed: ' + e.message); });
