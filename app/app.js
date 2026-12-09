@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '0.2.0';
+  var VERSION = window.NX_CODE_VERSION || '0.3.0';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -22,6 +22,8 @@
     progress: load('progress', {}),      // videoId -> {pos,dur,at,itemId,type,name,poster,season,episode,epName}
     subLang: load('subLang', 'eng'),
     tab: load('tab', 'movie'),
+    rows: load('rows', {}),            // per tab: [{key, on}] in the order you chose
+    cinemetaPos: load('cinemetaPos', 0),
   };
 
   // ---- Small helpers ----------------------------------------------------------------------------
@@ -31,6 +33,14 @@
   function base(u) { return String(u).trim().replace(/^stremio:\/\//, 'https://').replace(/\/manifest\.json$/, '').replace(/\/$/, ''); }
   function encId(id) { return id.split(':').map(encodeURIComponent).join(':'); }
   function fmt(t) { t = Math.max(0, Math.floor(t || 0)); var h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (s < 10 ? '0' : '') + s; }
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function fmtDate(iso, long) {
+    var d = iso ? new Date(iso) : null;
+    if (!d || isNaN(d)) return '';
+    var m = long ? ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][d.getUTCMonth()] : MONTHS[d.getUTCMonth()];
+    return d.getUTCDate() + ' ' + m + ' ' + d.getUTCFullYear();
+  }
+  function isFuture(iso) { var t = Date.parse(iso || ''); return t && t > Date.now(); }
   function toast(msg, ms) { var t = $('#toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.add('hidden'); }, ms || 2600); }
 
   function getJson(url, ms) {
@@ -135,7 +145,8 @@
         (r.addons || []).forEach(function (e) {
           if (!e.transportUrl || !e.manifest) return;
           if (/^https?:\/\/(127\.0\.0\.1|localhost)/i.test(e.transportUrl)) return;
-          if (/v3-cinemeta\.strem\.io/.test(e.transportUrl)) return; // built in
+          // Cinemeta is built in; remember where it sits so the rows follow your Stremio board order.
+          if (/v3-cinemeta\.strem\.io/.test(e.transportUrl)) { S.cinemetaPos = out.length; save('cinemetaPos', out.length); return; }
           out.push(parseManifest(e.manifest, e.transportUrl));
         });
         // Keep hand-added ones too.
@@ -144,19 +155,58 @@
       }),
       api('datastoreGet', { authKey: S.auth.authKey, collection: 'libraryItem', all: true, ids: [] }).then(function (items) {
         var lib = [];
+        RAWLIB = {};
         (items || []).forEach(function (o) {
           if (!o._id || !o.type || !o.name) return;
+          RAWLIB[o._id] = o;
           var st = o.state || {};
           lib.push({
             id: o._id, type: o.type, name: o.name, poster: o.poster || null,
             inLibrary: !o.removed && !o.temp,
             pos: (st.timeOffset || 0) / 1000, dur: (st.duration || 0) / 1000, videoId: st.video_id || null,
             at: Date.parse(st.lastWatched || o._mtime || 0) || 0,
+            removed: !!o.removed, temp: !!o.temp,
           });
         });
         S.library = lib; save('library', lib);
+        S.lastSync = Date.now();
       }),
     ]);
+  }
+
+  // Watch progress goes back to the Stremio account too, so phone/PC/Stremio pick up where the TV left off.
+  var RAWLIB = {};
+  function pushProgress(c, pos, dur) {
+    if (!S.auth.authKey || !c || !c.item) return Promise.resolve();
+    var now = new Date().toISOString();
+    var o = RAWLIB[c.item.id] || {
+      _id: c.item.id, name: c.item.name, type: c.item.type, poster: c.item.poster || '', posterShape: 'poster',
+      removed: true, temp: true, _ctime: now, behaviorHints: { defaultVideoId: null, featuredVideoId: null, hasScheduledVideos: false },
+    };
+    var st = o.state || {};
+    var vid = c.ep ? c.ep.id : c.item.id;
+    var sameVideo = (st.video_id || o._id) === vid;
+    o.state = {
+      lastWatched: now,
+      timeWatched: Math.round((sameVideo ? (st.timeWatched || 0) : 0) + 5000),
+      timeOffset: Math.round(pos * 1000),
+      overallTimeWatched: Math.round((st.overallTimeWatched || 0) + 5000),
+      timesWatched: st.timesWatched || 0,
+      flaggedWatched: st.flaggedWatched || 0,
+      duration: Math.round(dur * 1000),
+      video_id: vid,
+      watched: st.watched || '',
+      lastVidReleased: st.lastVidReleased || null,
+      noNotif: !!st.noNotif,
+    };
+    o._mtime = now;
+    RAWLIB[o._id] = o;
+    // Mirror it locally so Continue watching updates straight away.
+    var l = S.library.filter(function (x) { return x.id === o._id; })[0];
+    if (!l) { l = { id: o._id, type: o.type, name: o.name, poster: o.poster, inLibrary: !o.removed && !o.temp }; S.library.push(l); }
+    l.pos = pos; l.dur = dur; l.videoId = vid; l.at = Date.now();
+    save('library', S.library);
+    return api('datastorePut', { authKey: S.auth.authKey, collection: 'libraryItem', changes: [o] }).catch(function (e) { report('stremio', 'Couldn\'t save progress to Stremio: ' + e.message); });
   }
 
   // ---- Focus engine (D-pad spatial navigation) ---------------------------------------------------
@@ -195,8 +245,12 @@
     while (n && n !== ancestor) { y += n.offsetTop; n = n.offsetParent; }
     return y;
   }
+  function zoneOf(e) { return e.closest('#modal') ? 'modal' : e.closest('header') ? 'header' : 'view'; }
   function move(dir) {
-    var list = focusables();
+    var all = focusables();
+    // Stay in the same area (rows, menu, pop-up); only leave it when there's nothing further that way.
+    var z = F.cur ? zoneOf(F.cur) : 'view';
+    var list = all.filter(function (e) { return e === F.cur || zoneOf(e) === z; });
     if (!F.cur || list.indexOf(F.cur) < 0) { setFocus(list[0]); return; }
     var a = F.cur.getBoundingClientRect();
     var ax = a.left + a.width / 2, ay = a.top + a.height / 2;
@@ -221,7 +275,8 @@
       if (score < bestScore) { bestScore = score; best = e; }
     });
     if (best) setFocus(best);
-    else if (dir === 'up' && !F.scope) { var t = $('#tabs .tab.on'); if (t && F.cur !== t) setFocus(t); }
+    else if (dir === 'up' && !F.scope && z === 'view') { var t = $('#tabs .tab.on'); if (t) setFocus(t); }
+    else if (dir === 'down' && z === 'header') { var first = all.filter(function (e) { return zoneOf(e) === 'view'; })[0]; if (first) setFocus(first); }
   }
 
   // ---- Router -----------------------------------------------------------------------------------
@@ -234,6 +289,11 @@
   }
   function back() {
     if (!$('#modal').classList.contains('hidden')) { closeModal(); return; }
+    // In the rows, Back first jumps up to the menu (and the rows back to the top).
+    if (stack.length === 1 && F.cur && zoneOf(F.cur) === 'view') {
+      var inner = $('#view .scroller > div'); if (inner) inner.style.transform = 'translateY(0)';
+      var t = $('#tabs .tab.on'); if (t) { setFocus(t); return; }
+    }
     if (stack.length > 1) { stack.pop(); render(true); return; }
     if (S.tab !== 'movie') { S.tab = 'movie'; save('tab', 'movie'); render(); return; }
     // Root: ask TizenBrew/Tizen to exit.
@@ -256,8 +316,8 @@
       if (first) { setFocus(first); if (first.classList.contains('tab')) first.dataset.auto = '1'; }
     }, 30);
   }
-  var TABS = [['movie', 'Movies'], ['series', 'Series'], ['library', 'Library'], ['search', 'Search'], ['settings', 'Settings']];
   function renderTabs(show) {
+    var TABS = browseTypes().map(function (t) { return [t, typeLabel(t)]; }).concat([['library', 'Library'], ['search', 'Search'], ['settings', 'Settings']]);
     var n = $('#tabs'); n.innerHTML = '';
     var top = stack[stack.length - 1];
     var cur = top.view === 'home' ? S.tab : top.view;
@@ -281,48 +341,107 @@
     c.setAttribute('data-f', ''); c.dataset.row = opts.row || '1';
     var img = opts.wide ? (m.background || m.poster) : m.poster;
     var p = el('div', 'poster', img ? '' : esc(m.name));
-    if (img) p.style.backgroundImage = 'url("' + img.replace(/"/g, '%22') + '")';
+    if (img) { var im = new Image(); im.loading = 'lazy'; im.decoding = 'async'; im.alt = ''; im.src = img; im.onerror = function () { im.remove(); p.textContent = m.name; }; p.appendChild(im); }
     c.appendChild(p);
     c.appendChild(el('div', 'name', esc(opts.label || m.name)));
     if (opts.progress != null) { var b = el('div', 'bar'); b.innerHTML = '<i style="width:' + Math.round(opts.progress * 100) + '%"></i>'; c.appendChild(b); }
     c.onclick = opts.onclick || function () { go('detail', { type: m.type, id: m.id, name: m.name, poster: m.poster }); };
     return c;
   }
+  // Rows only fetch and build when they come near the screen (TVs have slow CPUs).
+  var rowObserver = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) { if (en.isIntersecting && en.target._load) { var f = en.target._load; en.target._load = null; rowObserver.unobserve(en.target); f(); } });
+  }, { rootMargin: '900px 0px' }) : null;
   function row(parent, title, loader, opts) {
     var r = el('section', 'row');
     r.innerHTML = '<h2>' + esc(title) + '</h2>';
     var strip = el('div', 'strip'); r.appendChild(strip);
     strip.innerHTML = '<div class="loading">Loading…</div>';
     parent.appendChild(r);
+    var eager = parent.children.length <= 3;
+    if (rowObserver && !eager) { r._load = function () { fill(); }; rowObserver.observe(r); } else fill();
+    function fill() {
     Promise.resolve().then(loader).then(function (items) {
       strip.innerHTML = '';
       if (!items || !items.length) { r.remove(); return; }
       var rid = 'r_' + title.replace(/[^a-z0-9]/gi, '');
-      items.slice(0, 40).forEach(function (m, i) { strip.appendChild(card(m.meta || m, Object.assign({ row: rid }, opts, m.opts || {}), i)); });
+      var frag = document.createDocumentFragment();
+      items.slice(0, 30).forEach(function (m, i) { frag.appendChild(card(m.meta || m, Object.assign({ row: rid }, opts, m.opts || {}), i)); });
+      strip.appendChild(frag);
       var want = pendingFocus && document.getElementById(pendingFocus);
       if (want) { pendingFocus = null; setFocus(want); }
       else if (!F.cur || F.cur.classList.contains('tab')) {
         if (!F.cur || !pendingFocus) { var first = focusables().filter(function (e) { return e.classList.contains('card'); })[0]; if (first && (!F.cur || F.cur.dataset.auto)) setFocus(first); else if (!F.cur) setFocus(first || focusables()[0]); }
       }
     }).catch(function () { r.remove(); });
+    }
   }
+  // Same idea as Stremio's Continue watching: anything part-watched, plus series whose last
+  // episode was finished (the next one is up). Newest first; TV progress and account progress merged.
   function continueItems() {
     var seen = {}, out = [];
-    var local = Object.keys(S.progress).map(function (k) { var p = S.progress[k]; p.videoId = k; return p; });
-    var remote = S.library.filter(function (l) { return l.pos > 30 && l.dur && l.pos < l.dur * 0.94; })
-      .map(function (l) { return { itemId: l.id, type: l.type, name: l.name, poster: l.poster, pos: l.pos, dur: l.dur, at: l.at, videoId: l.videoId || l.id }; });
+    var local = Object.keys(S.progress).map(function (k) { var p = S.progress[k]; return { itemId: p.itemId, type: p.type, name: p.name, poster: p.poster, pos: p.pos, dur: p.dur, at: p.at, videoId: k }; });
+    var remote = S.library.filter(function (l) { return (l.pos > 0 || (l.type === 'series' && l.videoId)) && !(l.removed && !l.temp && !l.pos); })
+      .map(function (l) { return { itemId: l.id, type: l.type, name: l.name, poster: l.poster, pos: l.pos || 0, dur: l.dur || 0, at: l.at, videoId: l.videoId || l.id }; });
     local.concat(remote).sort(function (a, b) { return b.at - a.at; }).forEach(function (p) {
-      if (seen[p.itemId] || !p.dur || p.pos > p.dur * 0.94) return; seen[p.itemId] = 1;
+      if (seen[p.itemId]) return;
+      var finished = p.dur && p.pos > p.dur * 0.92;
+      if (finished && p.type !== 'series') return;
+      if (!p.pos && p.type !== 'series') return;
+      seen[p.itemId] = 1;
+      var parts = String(p.videoId || '').split(':'), se = parts.length >= 3 ? ' · S' + parts[parts.length - 2] + 'E' + parts[parts.length - 1] : '';
       out.push({
         meta: { id: p.itemId, type: p.type, name: p.name, poster: p.poster },
-        opts: { progress: p.pos / p.dur, label: p.name + (p.season ? ' · S' + p.season + 'E' + p.episode : '') },
+        opts: { progress: p.dur && !finished ? p.pos / p.dur : null, label: p.name + (finished ? ' · next episode' : se) },
       });
     });
-    return out.slice(0, 20);
+    return out.slice(0, 25);
   }
 
   // ---- Views ------------------------------------------------------------------------------------
   var VIEWS = {};
+
+  // ---- Rows: everything your Stremio board has, in its order, plus extras; you pick and order them.
+  var GENRES = ['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy', 'History', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Thriller', 'War', 'Western'];
+  var GENRES_ON = ['Action', 'Comedy', 'Drama', 'Sci-Fi', 'Thriller', 'Crime', 'Animation', 'Horror'];
+  function typeLabel(t) { return t === 'movie' ? 'Movies' : t === 'series' ? 'Series' : t.charAt(0).toUpperCase() + t.slice(1); }
+  function browseTypes() {
+    var types = ['movie', 'series'];
+    S.addons.forEach(function (a) { a.catalogs.forEach(function (c) { if (!c.required && types.indexOf(c.type) < 0) types.push(c.type); }); });
+    return types;
+  }
+  function rowDefs(type) {
+    var y = new Date().getFullYear();
+    var cm = (type === 'movie' || type === 'series') ? [
+      { key: 'cm:top', title: type === 'movie' ? 'Popular movies' : 'Popular series', on: true, load: function () { return catalog(CINEMETA, type, 'top'); } },
+      { key: 'cm:imdbRating', title: 'Featured', on: true, load: function () { return catalog(CINEMETA, type, 'imdbRating'); } },
+      { key: 'cm:year:' + y, title: 'New in ' + y, on: true, load: function () { return catalog(CINEMETA, type, 'year', { genre: String(y) }); } },
+      { key: 'cm:year:' + (y - 1), title: 'From ' + (y - 1), on: false, load: function () { return catalog(CINEMETA, type, 'year', { genre: String(y - 1) }); } },
+    ] : [];
+    var board = [];
+    S.addons.forEach(function (a, i) {
+      if (i === S.cinemetaPos) board = board.concat(cm);
+      a.catalogs.filter(function (c) { return c.type === type && !c.required; }).forEach(function (c) {
+        board.push({ key: 'ad:' + a.url + '|' + c.id, title: a.name + ' · ' + c.name, on: true, load: function () { return catalog(a.url, c.type, c.id); } });
+      });
+    });
+    if (S.cinemetaPos >= S.addons.length) board = board.concat(cm);
+    var defs = [{ key: 'continue', title: 'Continue watching', on: true }].concat(board);
+    defs.push({ key: 'library', title: 'In your library', on: true, load: function () { return S.library.filter(function (l) { return l.inLibrary && l.type === type; }).sort(function (a, b) { return b.at - a.at; }); } });
+    if (type === 'movie' || type === 'series') GENRES.forEach(function (g) {
+      defs.push({ key: 'genre:' + g, title: g, on: GENRES_ON.indexOf(g) >= 0, load: function () { return catalog(CINEMETA, type, 'top', { genre: g }); } });
+    });
+    return defs;
+  }
+  function rowsFor(type) {
+    var defs = rowDefs(type), saved = S.rows[type] || [], byKey = {}, out = [];
+    defs.forEach(function (d) { byKey[d.key] = d; });
+    saved.forEach(function (sv) { var d = byKey[sv.key]; if (d) { d.on = sv.on; out.push(d); delete byKey[sv.key]; } });
+    // New rows (e.g. a newly added addon) slot in where they'd be by default.
+    defs.forEach(function (d, i) { if (byKey[d.key]) out.splice(Math.min(i, out.length), 0, d); });
+    return out;
+  }
+  function saveRows(type, list) { S.rows[type] = list.map(function (d) { return { key: d.key, on: d.on }; }); save('rows', S.rows); }
 
   VIEWS.home = function (v) {
     var sc = el('div', 'scroller'); var inner = el('div'); sc.appendChild(inner); v.appendChild(sc);
@@ -341,20 +460,14 @@
       return;
     }
     var type = S.tab;
-    var cont = continueItems().filter(function (c) { return c.meta.type === type; });
-    if (cont.length) row(inner, 'Continue watching', function () { return cont; });
     if (!S.addons.some(function (a) { return a.resources.indexOf('stream') >= 0; })) {
       inner.appendChild(el('div', 'empty', 'Browse all you like, but nothing plays until you have a stream addon. Go to <b>Settings</b> and log in to Stremio (your addons come across), or add an addon URL.'));
     }
-    row(inner, type === 'movie' ? 'Popular movies' : 'Popular series', function () { return catalog(CINEMETA, type, 'top'); });
-    row(inner, 'Featured', function () { return catalog(CINEMETA, type, 'imdbRating'); });
-    S.addons.forEach(function (a) {
-      a.catalogs.filter(function (c) { return c.type === type && !c.required; }).forEach(function (c) {
-        row(inner, a.name + ' · ' + c.name, function () { return catalog(a.url, c.type, c.id); });
-      });
-    });
-    ['Action', 'Comedy', 'Drama', 'Sci-Fi', 'Thriller', 'Animation', 'Horror', 'Documentary'].forEach(function (g) {
-      row(inner, g, function () { return catalog(CINEMETA, type, 'top', { genre: g }); });
+    rowsFor(type).filter(function (d) { return d.on; }).forEach(function (d) {
+      if (d.key === 'continue') {
+        var cont = continueItems().filter(function (c) { return c.meta.type === type; });
+        if (cont.length) row(inner, d.title, function () { return cont; });
+      } else row(inner, d.title, d.load);
     });
   };
 
@@ -370,7 +483,9 @@
       else left.appendChild(el('div', 'dtitle', esc(m.name)));
       var bits = [];
       if (m.imdbRating) bits.push('<b>★ ' + esc(m.imdbRating) + '</b>');
-      if (m.releaseInfo || m.year) bits.push(esc(m.releaseInfo || m.year));
+      if (p.type === 'series') { if (m.releaseInfo || m.year) bits.push(esc(m.releaseInfo || m.year)); }
+      else if (m.released) bits.push((isFuture(m.released) ? 'Coming ' : 'Released ') + esc(fmtDate(m.released, true)));
+      else if (m.releaseInfo || m.year) bits.push(esc(m.releaseInfo || m.year));
       if (m.runtime) bits.push(esc(m.runtime));
       if (m.genres || m.genre) bits.push(esc((m.genres || m.genre).slice(0, 3).join(' · ')));
       left.appendChild(el('div', 'dmeta', bits.join('<span>·</span>')));
@@ -386,7 +501,9 @@
         renderSeasons($('.dright', d), m, eps, next.ep.season);
       } else {
         var pr = S.progress[m.id];
-        var pb2 = button(pr && pr.pos > 60 ? 'Resume ' + fmt(pr.pos) : 'Play', true, function () { openSources(m, null); });
+        var lb = S.library.filter(function (l) { return l.id === m.id; })[0];
+        var at = pr && lb ? (pr.at > lb.at ? pr.pos : lb.pos) : pr ? pr.pos : lb ? lb.pos : 0;
+        var pb2 = button(at > 60 ? 'Resume ' + fmt(at) : 'Play', true, function () { openSources(m, null); });
         pb2.id = 'play'; btns.appendChild(pb2);
         renderSourcesInto($('.dright', d), m, null, true);
       }
@@ -430,7 +547,9 @@
       var r = el('div', 'ep');
       r.id = 'ep-' + e.id.replace(/[^a-z0-9]/gi, '_');
       r.setAttribute('data-f', '');
-      r.innerHTML = '<img src="' + esc(e.thumbnail || m.background || '') + '" onerror="this.style.visibility=\'hidden\'"><div><div class="t">' + e.episode + '. ' + esc(e.name || e.title || 'Episode ' + e.episode) + '</div><div class="s">' + esc(e.overview || e.description || '') + '</div></div><div class="w">' + (watched ? '✓ Watched' : pr && pr.pos > 60 ? fmt(pr.pos) : '') + '</div>';
+      var rel = e.released || e.firstAired;
+      var date = rel ? (isFuture(rel) ? '<span class="soon">Airs ' + esc(fmtDate(rel)) + '</span>' : 'Aired ' + esc(fmtDate(rel))) : '';
+      r.innerHTML = '<img loading="lazy" src="' + esc(e.thumbnail || m.background || '') + '" onerror="this.style.visibility=\'hidden\'"><div><div class="t">' + e.episode + '. ' + esc(e.name || e.title || 'Episode ' + e.episode) + '</div><div class="d">' + date + '</div><div class="s">' + esc(e.overview || e.description || '') + '</div></div><div class="w">' + (watched ? '✓ Watched' : pr && pr.pos > 60 ? fmt(pr.pos) : '') + '</div>';
       r.onclick = function () { openSources(m, e); };
       inner.appendChild(r);
     });
@@ -548,6 +667,39 @@
       r.appendChild(rm); ad.appendChild(r);
     });
 
+    // Pair a phone: control this TV from Nexus on your phone (play, pause, seek, send shows/movies).
+    var pp = el('div', 'panel'); inner.appendChild(pp);
+    pp.innerHTML = '<h3>Control from your phone</h3><p>In Nexus on your phone, open <b>TV remote</b>, choose <b>Pair a TV</b> and type the code shown here.</p>';
+    var codeBox = el('div', 'paircode', ''); pp.appendChild(codeBox);
+    var pb = button('Show a pairing code', true, function () {
+      codeBox.textContent = '…';
+      pairCode().then(function (j) { codeBox.textContent = j.code.slice(0, 3) + ' ' + j.code.slice(3); toast('Code works for 10 minutes'); }, function (e) { codeBox.textContent = ''; toast('Couldn\'t get a code: ' + e.message, 4000); });
+    });
+    pp.appendChild(pb);
+
+    // Home rows: turn rows on/off and change their order, per tab.
+    var rp = el('div', 'panel'); inner.appendChild(rp);
+    var et = S.rowsEditType || 'movie';
+    rp.innerHTML = '<h3>Home rows</h3><p>Pick which rows each tab shows and their order. They start in your Stremio board\'s order.</p>';
+    var tb = el('div', 'seasons'); rp.appendChild(tb);
+    browseTypes().forEach(function (t) {
+      var c = el('div', 'chip' + (t === et ? ' on' : ''), typeLabel(t)); c.setAttribute('data-f', ''); c.id = 'rt-' + t;
+      c.onclick = function () { S.rowsEditType = t; render(); setTimeout(function () { setFocus($('#rt-' + t)); }, 40); };
+      tb.appendChild(c);
+    });
+    var list = rowsFor(et);
+    list.forEach(function (d, i) {
+      var line = el('div', 'rowcfg' + (d.on ? '' : ' off'));
+      line.appendChild(el('div', 'n', esc(d.title)));
+      function again(id) { saveRows(et, list); render(); setTimeout(function () { var e = $('#' + id); if (e) setFocus(e); }, 40); }
+      var on = button(d.on ? 'Shown' : 'Hidden', d.on, function () { d.on = !d.on; again('rc-on-' + i); }); on.id = 'rc-on-' + i;
+      var up = button('▲', false, function () { if (i > 0) { list.splice(i - 1, 0, list.splice(i, 1)[0]); again('rc-up-' + (i - 1)); } }); up.id = 'rc-up-' + i;
+      var dn = button('▼', false, function () { if (i < list.length - 1) { list.splice(i + 1, 0, list.splice(i, 1)[0]); again('rc-dn-' + (i + 1)); } }); dn.id = 'rc-dn-' + i;
+      line.appendChild(on); line.appendChild(up); line.appendChild(dn);
+      rp.appendChild(line);
+    });
+    var rs = button('Back to the Stremio order', false, function () { delete S.rows[et]; save('rows', S.rows); render(); }); rs.style.marginTop = '14px'; rp.appendChild(rs);
+
     var pl = el('div', 'panel'); inner.appendChild(pl);
     pl.innerHTML = '<h3>Playback</h3><p>Subtitle language: <b id="sl">' + esc(S.subLang) + '</b></p>';
     [['eng', 'English'], ['off', 'Off'], ['spa', 'Spanish'], ['fre', 'French'], ['ger', 'German'], ['pol', 'Polish'], ['por', 'Portuguese']].forEach(function (l) {
@@ -605,24 +757,26 @@
   video.addEventListener('playing', function () { $('#spinner').classList.add('hidden'); });
   video.addEventListener('waiting', function () { $('#spinner').classList.remove('hidden'); });
   video.addEventListener('timeupdate', updateOsd);
-  video.addEventListener('ended', function () { saveProgress(); stopPlayer(); });
+  video.addEventListener('ended', function () { saveProgress(true); stopPlayer(); });
   video.addEventListener('error', function () {
     $('#spinner').classList.add('hidden');
     report('playback', (P.ctx ? P.ctx.title : '?') + ': video error ' + (video.error ? video.error.code : ''), 'Source host: ' + String(P.ctx && P.ctx.url).replace(/^https?:\/\/([^/]+).*/, '$1') + (video.error && video.error.message ? '\n' + video.error.message : ''));
     var m = $('#playerMsg'); m.classList.remove('hidden');
     m.innerHTML = 'This source won\'t play on the TV (format or link problem).<br>Press <b>BACK</b> and try another source.';
   });
-  function saveProgress() {
+  function saveProgress(force) {
     if (!P.ctx || !video.duration || !isFinite(video.duration)) return;
     var c = P.ctx, key = c.ep ? c.ep.id : c.item.id;
     S.progress[key] = { pos: video.currentTime, dur: video.duration, at: Date.now(), itemId: c.item.id, type: c.item.type, name: c.item.name, poster: c.item.poster, season: c.ep && c.ep.season, episode: c.ep && c.ep.episode };
+    // To the Stremio account every 30s while playing (and when stopping).
+    if (force || !P.lastPush || Date.now() - P.lastPush > 30000) { P.lastPush = Date.now(); pushProgress(c, video.currentTime, video.duration); }
     // Keep it small.
     var keys = Object.keys(S.progress).sort(function (a, b) { return S.progress[b].at - S.progress[a].at; });
     keys.slice(200).forEach(function (k) { delete S.progress[k]; });
     save('progress', S.progress);
   }
   function stopPlayer() {
-    saveProgress();
+    saveProgress(true);
     clearInterval(P.saveTimer);
     video.pause(); video.removeAttribute('src'); video.load();
     P.on = false; $('#player').classList.add('hidden'); F.scope = null;
@@ -699,10 +853,10 @@
 
 
   // ---- Remote support -----------------------------------------------------------------------------
-  // Private by default: while the app is on screen it asks Eoin's support server "anything for me?"
-  // every couple of minutes (every 2s while he's "live" on it), sending only its ID. It sends data
-  // (screen, playing, Stremio login, addons, problems, logs) only when he asks, and runs the fixes
-  // he sends. Problems stay on the TV until he asks. The family never has to do anything.
+  // Private by default: while the app is on screen it keeps one quiet "anything for me?" request open
+  // to Eoin's server (sending only its ID), so a paired phone or Eoin's support screen can reach it
+  // instantly. It sends data (screen, what's playing, Stremio login, addons, problems, logs) only
+  // when asked, and runs what it's sent: remote control, play this, fixes. Nothing when closed.
   var SUPPORT = 'https://support.clashpointgames.com';
   var Sup = { logs: [], errors: [], results: [], wantLogs: false, wantStatus: false, wake: false, sup: load('sup', {}) };
   function slog(line) { var d = new Date(); Sup.logs.push(d.toTimeString().slice(0, 8) + ' ' + line); if (Sup.logs.length > 400) Sup.logs.shift(); }
@@ -722,7 +876,12 @@
       addons: S.addons.map(function (a) { return { name: a.name, url: a.url }; }),
       network: navigator.onLine ? 'Online' : 'No internet',
     };
-    if (P.on && P.ctx) st.playing = { title: P.ctx.title, pos: video.currentTime || 0, dur: isFinite(video.duration) ? video.duration : 0, source: (P.ctx.url || '').replace(/^https?:\/\/([^/]+).*/, '$1'), error: video.error ? 'Video error ' + video.error.code : undefined };
+    if (P.on && P.ctx) st.playing = {
+      title: P.ctx.title, pos: video.currentTime || 0, dur: isFinite(video.duration) ? video.duration : 0, paused: video.paused,
+      poster: P.ctx.item && P.ctx.item.poster, source: (P.ctx.url || '').replace(/^https?:\/\/([^/]+).*/, '$1'),
+      subs: P.subs.map(function (x) { return x.lang; }).filter(function (l, i, a) { return a.indexOf(l) === i; }).slice(0, 20),
+      error: video.error ? 'Video error ' + video.error.code : undefined,
+    };
     return st;
   }
   function supPost(path, body, token) {
@@ -748,7 +907,7 @@
       if (errors.length) body.errors = errors;
       if (results.length) body.results = results;
       if (logs.length) body.logs = logs;
-      return supPost('/api/device/beat', body, token)
+      return supPost('/api/device/wait', body, token)
         .catch(function (e) { Sup.errors = errors.concat(Sup.errors); Sup.results = results.concat(Sup.results); if (sendStatus) Sup.wantStatus = true; if (e.code === 401) { delete Sup.sup.token; save('sup', Sup.sup); } throw e; });
     }).then(function (j) {
       var after = null;
@@ -762,18 +921,59 @@
       }, Promise.resolve()).then(function () {
         if ((j.commands || []).length) Sup.wake = true;
         if (after) return supBeat().catch(function () {}).then(after);
-        return j.pollMs || 120000;
+        return 0;
       });
     });
   }
   function supLoop() {
     // Nothing at all while the app isn't on screen.
     if (document.hidden) { setTimeout(supLoop, 2000); return; }
-    supBeat().then(function (ms) { wait(ms || 120000); }, function (e) { slog('Support check-in failed: ' + e.message); wait(120000); });
+    // The server holds each request open until there's something to do, so this loops straight away.
+    supBeat().then(function () { Sup.fails = 0; setTimeout(supLoop, 50); }, function (e) {
+      Sup.fails = (Sup.fails || 0) + 1;
+      slog('Support connection failed: ' + e.message);
+      wait(Math.min(120000, 5000 * Sup.fails));
+    });
     function wait(ms) {
       var waited = 0;
       var t = setInterval(function () { waited += 500; if (waited >= ms || Sup.wake) { clearInterval(t); Sup.wake = false; supLoop(); } }, 500);
     }
+  }
+  // "Play this on the TV" from a phone: the TV finds the sources itself (its own addons) and starts the
+  // best playable one, or the exact link the phone picked. Episodes by id ("tt123:1:4").
+  function playTitle(p) {
+    var type = p.type || 'movie', id = String(p.id || ''), vid = p.videoId || id;
+    if (!id) throw new Error('No title');
+    return meta(type, id).then(function (m) {
+      var ep = null;
+      if (type === 'series') {
+        ep = (m.videos || []).filter(function (x) { return x.id === vid; })[0];
+        if (!ep) throw new Error('Episode not found');
+        if (ep.episode == null) ep.episode = ep.number;
+      }
+      var item = { id: m.id || id, type: type, name: m.name, poster: m.poster };
+      var title = m.name + (ep ? ' · S' + ep.season + 'E' + ep.episode + ' ' + (ep.name || ep.title || '') : '');
+      if (P.on) stopPlayer();
+      closeModal();
+      if (p.url) { play({ url: p.url, item: item, ep: ep, title: title }); return 'Playing ' + title; }
+      return new Promise(function (resolve, reject) {
+        var done = false;
+        toast('Finding a source for ' + m.name + '…', 5000);
+        streams(type, vid, function (all, finished) {
+          if (done) return;
+          var best = all.filter(function (x) { return x.url; })[0];
+          // Wait a moment for the better addons unless everything has answered.
+          if (best && (finished || RES_RANK[best.res] >= 3)) {
+            done = true;
+            play({ url: best.url, item: item, ep: ep, title: title });
+            resolve('Playing ' + title + ' (' + best.addon + (best.res ? ' · ' + best.res : '') + ')');
+          } else if (finished) { done = true; reject(new Error('No playable source for ' + title)); }
+        });
+      });
+    });
+  }
+  function pairCode() {
+    return supHello().then(function (token) { return supPost('/api/device/paircode', {}, token); });
   }
   function accountAddons(update) {
     return api('addonCollectionGet', { type: 'AddonCollectionGet', authKey: S.auth.authKey, update: true }).then(function (r) {
@@ -784,7 +984,25 @@
   function runFix(type, p, setAfter) {
     switch (type) {
       case 'status': Sup.wantStatus = true; return 'Status coming';
-      case 'message': modal('Message from Eoin', p.text || '', [{ label: 'OK', primary: true, act: closeModal }]); return 'Shown';
+      case 'play': if (!P.on) throw new Error('Nothing is playing'); video.play(); showOsd(); return 'Playing';
+      case 'pause': if (!P.on) throw new Error('Nothing is playing'); video.pause(); showOsd(); return 'Paused';
+      case 'togglePause': if (!P.on) throw new Error('Nothing is playing'); togglePause(); return video.paused ? 'Paused' : 'Playing';
+      case 'stop': if (P.on) stopPlayer(); return 'Stopped';
+      case 'seek': {
+        if (!P.on) throw new Error('Nothing is playing');
+        var to = p.to != null ? +p.to : (video.currentTime || 0) + (+p.by || 0);
+        video.currentTime = Math.max(0, Math.min((video.duration || 1e9) - 2, to)); showOsd(); return 'At ' + fmt(video.currentTime);
+      }
+      case 'subtitles': {
+        if (!P.on) throw new Error('Nothing is playing');
+        if (p.lang === 'off') { useSub(null); return 'Subtitles off'; }
+        var sub = P.subs.filter(function (x) { return x.lang === p.lang; })[0];
+        if (!sub) throw new Error('No ' + p.lang + ' subtitles for this'); useSub(sub); return 'Subtitles ' + p.lang;
+      }
+      case 'playTitle': return playTitle(p);
+      case 'message':
+        if (p.pairedOk) { toast(p.text, 6000); if (stack[stack.length - 1].view === 'settings') render(true); return 'Shown'; }
+        modal('Message from Eoin', p.text || '', [{ label: 'OK', primary: true, act: closeModal }]); return 'Shown';
       case 'resync': if (!S.auth.authKey) throw new Error('Not logged in to Stremio'); return sync().then(function () { render(true); return 'Synced: ' + S.addons.length + ' addons'; });
       case 'addAddon': {
         var u = base(p.url || '');
@@ -813,7 +1031,11 @@
         save('auth', keep.auth); save('sup', keep.sup);
         setAfter(function () { location.reload(); }); return 'Reset, reloading';
       }
-      case 'restart': case 'checkUpdate': setAfter(function () { location.reload(); }); return type === 'restart' ? 'Restarting' : 'Reloading the newest version from GitHub';
+      case 'restart': setAfter(function () { location.reload(); }); return 'Restarting';
+      case 'checkUpdate':
+        // Installed app: download the newest version from GitHub and restart into it.
+        if (window.NX_UPDATE) return window.NX_UPDATE(true);
+        setAfter(function () { location.reload(); }); return 'Reloading the newest version from GitHub';
       case 'key': {
         var codes = { up: 38, down: 40, left: 37, right: 39, ok: 13, back: 10009, playpause: 10252 };
         var kc = codes[p.key]; if (!kc) throw new Error('Unknown key');
@@ -874,6 +1096,8 @@
   render();
   if (S.auth.authKey) sync().then(function () { if (stack.length === 1 && stack[0].view === 'home') render(true); }).catch(function (e) { report('stremio', 'Stremio sync failed: ' + e.message); });
   slog('Nexus TV ' + VERSION + ' started');
+  // Pick up progress from other devices now and then (not while playing).
+  setInterval(function () { if (S.auth.authKey && !P.on && !document.hidden) sync().catch(function () {}); }, 10 * 60 * 1000);
   setTimeout(supLoop, 3000);
   window.NexusTV = { version: VERSION };
 })();

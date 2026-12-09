@@ -14,8 +14,9 @@ const FILE = path.join(DATA, 'db.json');
 fs.mkdirSync(DATA, { recursive: true });
 if (ADMIN_KEY.length < 16) { console.error('ADMIN_KEY missing or too short (set it in .env)'); process.exit(1); }
 
-let db = { devices: {} };
+let db = { devices: {}, pairCodes: {} };
 try { db = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (_) {}
+db.pairCodes = db.pairCodes || {};
 let saveTimer = null;
 function save() {
   clearTimeout(saveTimer);
@@ -28,7 +29,9 @@ function save() {
 
 const now = () => Date.now();
 const rid = (n = 12) => crypto.randomBytes(n).toString('base64url');
-const COMMANDS = new Set(['status', 'message', 'resync', 'addAddon', 'removeAddon', 'setSetting', 'clearCache', 'resetApp', 'restart', 'checkUpdate', 'key', 'sendLogs', 'openTitle']);
+// Phone remote control (paired phones) may only send these.
+const CONTROL = new Set(['status', 'key', 'openTitle', 'playTitle', 'play', 'pause', 'togglePause', 'seek', 'stop', 'subtitles']);
+const COMMANDS = new Set(['play', 'pause', 'togglePause', 'seek', 'stop', 'playTitle', 'subtitles', 'status', 'message', 'resync', 'addAddon', 'removeAddon', 'setSetting', 'clearCache', 'resetApp', 'restart', 'checkUpdate', 'key', 'sendLogs', 'openTitle']);
 
 function send(res, code, body, type = 'application/json') {
   const data = type === 'application/json' ? JSON.stringify(body) : body;
@@ -50,10 +53,31 @@ function bearer(req) { const h = req.headers.authorization || ''; return h.start
 function safeEq(a, b) { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); }
 const trim = (arr, n) => (arr.length > n ? arr.slice(arr.length - n) : arr);
 
+// Long-poll: a TV with Nexus open waits here (up to 25s) and gets commands the moment they're queued.
+const waiters = new Map(); // deviceId -> { res, timer }
+function pending(d) { return d.commands.filter((c) => !c.sentAt || (!c.doneAt && now() - c.sentAt > 120_000)); }
+function deliver(d, res) {
+  const out = d.approved || (d.controllers || []).length ? pending(d) : [];
+  out.forEach((c) => { c.sentAt = now(); });
+  save();
+  send(res, 200, { commands: out.map(({ id, type, payload }) => ({ id, type, payload })), pollMs: d.liveUntil > now() ? 2000 : 120000, approved: d.approved });
+}
+function wakeDevice(d) {
+  const w = waiters.get(d.id);
+  if (w) { waiters.delete(d.id); clearTimeout(w.timer); deliver(d, w.res); }
+}
+function queue(d, type, payload, from) {
+  const c = { id: rid(8), type, payload: payload || {}, createdAt: now(), from: from || 'admin' };
+  d.commands.push(c);
+  d.commands = trim(d.commands, 80);
+  save(); wakeDevice(d);
+  return c;
+}
+
 // What the admin sees (never the device token).
 function view(d) {
   const { token, ...rest } = d;
-  return { ...rest, online: now() - d.lastSeen < 270_000, live: d.liveUntil > now() };
+  return { ...rest, controllers: (d.controllers || []).map((c) => ({ name: c.name, createdAt: c.createdAt })), online: waiters.has(d.id) || now() - d.lastSeen < 60_000, live: d.liveUntil > now() };
 }
 
 async function handle(req, res) {
@@ -80,7 +104,7 @@ async function handle(req, res) {
     d.lastSeen = now(); save();
     return send(res, 200, { token: d.token, approved: d.approved, name: d.name });
   }
-  if (p === '/api/device/beat' && req.method === 'POST') {
+  if ((p === '/api/device/beat' || p === '/api/device/wait') && req.method === 'POST') {
     const token = bearer(req);
     const d = Object.values(db.devices).find((x) => safeEq(token, x.token));
     if (!d) return send(res, 401, { error: 'hello first' });
@@ -94,14 +118,68 @@ async function handle(req, res) {
       const c = d.commands.find((x) => x.id === r.id);
       if (c) { c.doneAt = now(); c.ok = !!r.ok; c.result = String(r.message || '').slice(0, 500); }
     });
-    let out = [];
-    if (d.approved) {
-      out = d.commands.filter((c) => !c.sentAt || (!c.doneAt && now() - c.sentAt > 120_000));
-      out.forEach((c) => { c.sentAt = now(); });
+    d.commands = trim(d.commands, 80);
+    const allowed = d.approved || (d.controllers || []).length;
+    if (p === '/api/device/wait' && !(allowed && pending(d).length) && !(b.results || []).length) {
+      // Nothing to do yet: hold the request open until something is queued (or 25s pass).
+      const prev = waiters.get(d.id); if (prev) { clearTimeout(prev.timer); send(prev.res, 200, { commands: [] }); }
+      const timer = setTimeout(() => { if (waiters.get(d.id)?.res === res) { waiters.delete(d.id); deliver(d, res); } }, 25_000);
+      waiters.set(d.id, { res, timer });
+      req.on('close', () => { if (waiters.get(d.id)?.res === res) { clearTimeout(timer); waiters.delete(d.id); } });
+      save();
+      return;
     }
-    d.commands = trim(d.commands, 60);
+    return deliver(d, res);
+  }
+
+  // ---- Pairing a phone with a TV: the TV shows a 6-digit code, the phone types it in. ----
+  if (p === '/api/device/paircode' && req.method === 'POST') {
+    const d = Object.values(db.devices).find((x) => safeEq(bearer(req), x.token));
+    if (!d) return send(res, 401, { error: 'hello first' });
+    for (const [k, v] of Object.entries(db.pairCodes)) if (v.exp < now() || v.deviceId === d.id) delete db.pairCodes[k];
+    let code; do { code = String(crypto.randomInt(100000, 1000000)); } while (db.pairCodes[code]);
+    db.pairCodes[code] = { deviceId: d.id, exp: now() + 10 * 60_000 };
     save();
-    return send(res, 200, { commands: out.map(({ id, type, payload }) => ({ id, type, payload })), pollMs: d.liveUntil > now() ? 2000 : 120000, approved: d.approved });
+    return send(res, 200, { code, expiresIn: 600 });
+  }
+  if (p === '/api/pair' && req.method === 'POST') {
+    const b = await body(req);
+    const entry = db.pairCodes[String(b.code || '').trim()];
+    if (!entry || entry.exp < now()) return send(res, 404, { error: 'That code is wrong or has expired. Open Pair a phone on the TV for a new one.' });
+    const d = db.devices[entry.deviceId];
+    if (!d) return send(res, 404, { error: 'That TV is gone' });
+    delete db.pairCodes[String(b.code).trim()];
+    const token = rid(24);
+    d.controllers = (d.controllers || []).concat([{ token, name: String(b.name || 'Phone').slice(0, 40), createdAt: now() }]);
+    queue(d, 'message', { text: 'Paired with ' + String(b.name || 'a phone').slice(0, 40) + '. It can now control Nexus on this TV.', pairedOk: true }, 'pair');
+    save();
+    return send(res, 200, { deviceId: d.id, token, name: d.name, platform: d.platform });
+  }
+  // Paired phones: see the TV's status and send it remote-control commands.
+  if (p.startsWith('/api/control/')) {
+    const id = p.split('/')[3];
+    const d = db.devices[id];
+    const tok = bearer(req);
+    const isAdmin = safeEq(tok, ADMIN_KEY);
+    if (!d || !(isAdmin || (d.controllers || []).some((c) => safeEq(tok, c.token)))) return send(res, 401, { error: 'Not paired with this TV' });
+    if (p.endsWith('/state') && req.method === 'GET') {
+      const st = d.status || {};
+      return send(res, 200, {
+        name: d.name, platform: d.platform, online: now() - d.lastSeen < 60_000 || waiters.has(d.id), statusAt: d.statusAt || 0,
+        screen: st.screen || '', playing: st.playing || null, version: d.version,
+        results: d.commands.filter((c) => c.doneAt && now() - c.doneAt < 30_000).map((c) => ({ id: c.id, type: c.type, ok: c.ok, result: c.result })),
+      });
+    }
+    if (p.endsWith('/commands') && req.method === 'POST') {
+      const b = await body(req);
+      if (!(isAdmin ? COMMANDS : CONTROL).has(b.type)) return send(res, 400, { error: 'Not allowed' });
+      return send(res, 200, queue(d, b.type, b.payload, isAdmin ? 'admin' : 'phone'));
+    }
+    if (p.endsWith('/unpair') && req.method === 'POST') {
+      d.controllers = (d.controllers || []).filter((c) => !safeEq(tok, c.token)); save();
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 404, { error: 'Not found' });
   }
 
   // ---- Admin side ----
@@ -128,16 +206,13 @@ async function handle(req, res) {
       if (parts[2] === 'live' && req.method === 'POST') {
         const b = await body(req);
         d.liveUntil = b.off ? 0 : now() + 10 * 60_000;
-        if (!b.off) d.commands.push({ id: rid(8), type: 'status', payload: {}, createdAt: now() });
-        save();
+        if (!b.off) queue(d, 'status', {}, 'admin'); else save();
         return send(res, 200, view(d));
       }
       if (parts[2] === 'commands' && req.method === 'POST') {
         const b = await body(req);
         if (!COMMANDS.has(b.type)) return send(res, 400, { error: 'Unknown command' });
-        const c = { id: rid(8), type: b.type, payload: b.payload || {}, createdAt: now() };
-        d.commands.push(c); save();
-        return send(res, 200, c);
+        return send(res, 200, queue(d, b.type, b.payload, 'admin'));
       }
       if (parts[2] === 'clear' && req.method === 'POST') { d.errors = []; d.logs = []; d.commands = d.commands.filter((c) => !c.doneAt); save(); return send(res, 200, view(d)); }
     }
