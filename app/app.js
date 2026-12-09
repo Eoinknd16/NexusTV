@@ -699,17 +699,17 @@
 
 
   // ---- Remote support -----------------------------------------------------------------------------
-  // Checks in with Eoin's support server (every minute; every 2s while he's "live" on this TV),
-  // reporting what's on screen/playing, Stremio account, addons and errors, and runs the fixes he
-  // queues: message, re-sync, add/remove addons (on their Stremio account too), clear cache, reset,
-  // restart, remote keys, open a title, fetch logs. The family never has to do anything.
+  // Private by default: while the app is on screen it asks Eoin's support server "anything for me?"
+  // every couple of minutes (every 2s while he's "live" on it), sending only its ID. It sends data
+  // (screen, playing, Stremio login, addons, problems, logs) only when he asks, and runs the fixes
+  // he sends. Problems stay on the TV until he asks. The family never has to do anything.
   var SUPPORT = 'https://support.clashpointgames.com';
-  var Sup = { logs: [], errors: [], results: [], wantLogs: false, wake: false, sup: load('sup', {}) };
+  var Sup = { logs: [], errors: [], results: [], wantLogs: false, wantStatus: false, wake: false, sup: load('sup', {}) };
   function slog(line) { var d = new Date(); Sup.logs.push(d.toTimeString().slice(0, 8) + ' ' + line); if (Sup.logs.length > 400) Sup.logs.shift(); }
   function report(kind, message, detail) {
     slog('ERROR [' + kind + '] ' + message);
-    if (Sup.errors.length < 50) Sup.errors.push({ kind: kind, message: String(message).slice(0, 500), detail: detail ? String(detail).slice(0, 4000) : undefined });
-    Sup.wake = true;
+    if (Sup.errors.length >= 50) Sup.errors.shift();
+    Sup.errors.push({ kind: kind, message: String(message).slice(0, 500), detail: detail ? String(detail).slice(0, 4000) : undefined });
   }
   window.addEventListener('error', function (e) { report('script', e.message || 'Script error', (e.filename || '') + ':' + (e.lineno || '') + (e.error && e.error.stack ? '\n' + e.error.stack : '')); });
   window.addEventListener('unhandledrejection', function (e) { var r = e.reason || {}; report('script', 'Unhandled: ' + (r.message || r), r.stack); });
@@ -732,35 +732,44 @@
   function supHello() {
     if (!Sup.sup.id) { Sup.sup.id = 'tz-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); save('sup', Sup.sup); }
     if (Sup.sup.token) return Promise.resolve(Sup.sup.token);
-    return supPost('/api/device/hello', { deviceId: Sup.sup.id, platform: 'Samsung TV', version: VERSION, model: navigator.userAgent.slice(0, 120) }, null)
+    return supPost('/api/device/hello', { deviceId: Sup.sup.id, platform: 'Samsung TV' }, null)
       .then(function (j) { Sup.sup.token = j.token; save('sup', Sup.sup); return j.token; })
       .catch(function (e) { if (e.code === 403) { Sup.sup = {}; save('sup', Sup.sup); } throw e; });
   }
   function supBeat() {
     return supHello().then(function (token) {
-      var errors = Sup.errors.splice(0), results = Sup.results.splice(0);
+      // Data goes out only when Eoin asked for it (a status/logs request, or a fix's result).
+      var sendStatus = Sup.wantStatus; Sup.wantStatus = false;
+      var errors = sendStatus ? Sup.errors.splice(0) : [], results = Sup.results.splice(0);
       var logs = Sup.wantLogs ? ['---- Nexus TV log ----'].concat(Sup.logs) : [];
       Sup.wantLogs = false;
-      return supPost('/api/device/beat', { status: supStatus(), errors: errors, results: results, logs: logs }, token)
-        .catch(function (e) { Sup.errors = errors.concat(Sup.errors); Sup.results = results.concat(Sup.results); if (e.code === 401) { delete Sup.sup.token; save('sup', Sup.sup); } throw e; });
+      var body = {};
+      if (sendStatus) body.status = supStatus();
+      if (errors.length) body.errors = errors;
+      if (results.length) body.results = results;
+      if (logs.length) body.logs = logs;
+      return supPost('/api/device/beat', body, token)
+        .catch(function (e) { Sup.errors = errors.concat(Sup.errors); Sup.results = results.concat(Sup.results); if (sendStatus) Sup.wantStatus = true; if (e.code === 401) { delete Sup.sup.token; save('sup', Sup.sup); } throw e; });
     }).then(function (j) {
       var after = null;
       return (j.commands || []).reduce(function (chain, c) {
         return chain.then(function () {
           slog('Fix from Eoin: ' + c.type);
           return Promise.resolve().then(function () { return runFix(c.type, c.payload || {}, function (fn) { after = fn; }); })
-            .then(function (msg) { Sup.results.push({ id: c.id, ok: true, message: msg || 'Done' }); },
+            .then(function (msg) { Sup.results.push({ id: c.id, ok: true, message: msg || 'Done' }); Sup.wantStatus = true; },
                   function (e) { Sup.results.push({ id: c.id, ok: false, message: (e && e.message) || String(e) }); slog('Fix ' + c.type + ' failed: ' + (e && e.message)); });
         });
       }, Promise.resolve()).then(function () {
         if ((j.commands || []).length) Sup.wake = true;
         if (after) return supBeat().catch(function () {}).then(after);
-        return j.pollMs || 60000;
+        return j.pollMs || 120000;
       });
     });
   }
   function supLoop() {
-    supBeat().then(function (ms) { wait(ms || 60000); }, function (e) { slog('Support check-in failed: ' + e.message); wait(60000); });
+    // Nothing at all while the app isn't on screen.
+    if (document.hidden) { setTimeout(supLoop, 2000); return; }
+    supBeat().then(function (ms) { wait(ms || 120000); }, function (e) { slog('Support check-in failed: ' + e.message); wait(120000); });
     function wait(ms) {
       var waited = 0;
       var t = setInterval(function () { waited += 500; if (waited >= ms || Sup.wake) { clearInterval(t); Sup.wake = false; supLoop(); } }, 500);
@@ -774,6 +783,7 @@
   }
   function runFix(type, p, setAfter) {
     switch (type) {
+      case 'status': Sup.wantStatus = true; return 'Status coming';
       case 'message': modal('Message from Eoin', p.text || '', [{ label: 'OK', primary: true, act: closeModal }]); return 'Shown';
       case 'resync': if (!S.auth.authKey) throw new Error('Not logged in to Stremio'); return sync().then(function () { render(true); return 'Synced: ' + S.addons.length + ' addons'; });
       case 'addAddon': {

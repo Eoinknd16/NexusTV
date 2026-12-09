@@ -28,7 +28,7 @@ function save() {
 
 const now = () => Date.now();
 const rid = (n = 12) => crypto.randomBytes(n).toString('base64url');
-const COMMANDS = new Set(['message', 'resync', 'addAddon', 'removeAddon', 'setSetting', 'clearCache', 'resetApp', 'restart', 'checkUpdate', 'key', 'sendLogs', 'openTitle']);
+const COMMANDS = new Set(['status', 'message', 'resync', 'addAddon', 'removeAddon', 'setSetting', 'clearCache', 'resetApp', 'restart', 'checkUpdate', 'key', 'sendLogs', 'openTitle']);
 
 function send(res, code, body, type = 'application/json') {
   const data = type === 'application/json' ? JSON.stringify(body) : body;
@@ -53,7 +53,7 @@ const trim = (arr, n) => (arr.length > n ? arr.slice(arr.length - n) : arr);
 // What the admin sees (never the device token).
 function view(d) {
   const { token, ...rest } = d;
-  return { ...rest, online: now() - d.lastSeen < 150_000, live: d.liveUntil > now() };
+  return { ...rest, online: now() - d.lastSeen < 270_000, live: d.liveUntil > now() };
 }
 
 async function handle(req, res) {
@@ -76,7 +76,7 @@ async function handle(req, res) {
       };
       console.log('New device', id, b.platform);
     }
-    d.platform = b.platform || d.platform; d.model = b.model || d.model; d.version = b.version || d.version;
+    d.platform = b.platform || d.platform;
     d.lastSeen = now(); save();
     return send(res, 200, { token: d.token, approved: d.approved, name: d.name });
   }
@@ -86,7 +86,8 @@ async function handle(req, res) {
     if (!d) return send(res, 401, { error: 'hello first' });
     const b = await body(req);
     d.lastSeen = now();
-    if (b.status && typeof b.status === 'object') { d.status = b.status; d.version = b.status.version || d.version; }
+    // TVs send nothing but their token unless Eoin asked for something; only then is there data here.
+    if (b.status && typeof b.status === 'object') { d.status = b.status; d.statusAt = now(); d.version = b.status.version || d.version; }
     if (Array.isArray(b.errors) && b.errors.length) d.errors = trim(d.errors.concat(b.errors.slice(0, 50).map((e) => ({ at: now(), ...e }))), 100);
     if (Array.isArray(b.logs) && b.logs.length) d.logs = trim(d.logs.concat(b.logs.slice(0, 500)), 600);
     (b.results || []).forEach((r) => {
@@ -100,7 +101,7 @@ async function handle(req, res) {
     }
     d.commands = trim(d.commands, 60);
     save();
-    return send(res, 200, { commands: out.map(({ id, type, payload }) => ({ id, type, payload })), pollMs: d.liveUntil > now() ? 2000 : 60000, approved: d.approved });
+    return send(res, 200, { commands: out.map(({ id, type, payload }) => ({ id, type, payload })), pollMs: d.liveUntil > now() ? 2000 : 120000, approved: d.approved });
   }
 
   // ---- Admin side ----
@@ -126,7 +127,9 @@ async function handle(req, res) {
       }
       if (parts[2] === 'live' && req.method === 'POST') {
         const b = await body(req);
-        d.liveUntil = b.off ? 0 : now() + 10 * 60_000; save();
+        d.liveUntil = b.off ? 0 : now() + 10 * 60_000;
+        if (!b.off) d.commands.push({ id: rid(8), type: 'status', payload: {}, createdAt: now() });
+        save();
         return send(res, 200, view(d));
       }
       if (parts[2] === 'commands' && req.method === 'POST') {

@@ -37,19 +37,20 @@ The Fire TV app is released here too, under [Releases](../../releases): `nexustv
 
 ## Remote support (`support-server/`)
 
-Both TV apps (Fire TV and Samsung) check in with a small server on the VPS at `https://support.clashpointgames.com`. From the **Family TVs** screen in Nexus on your phone, or from `https://support.clashpointgames.com/admin`, you can:
+Both TV apps (Fire TV and Samsung) can be helped remotely through a small server on the VPS at `https://support.clashpointgames.com`.
 
-- **See each TV:** whether it's online, which app version it runs, what's on screen, what's playing, its Stremio login, its addons, and recent problems (failed streams, crashes, sync errors).
-- **Send fixes to it:**
-  - show a message on screen
-  - re-sync Stremio
-  - add or remove addons (this changes their Stremio account too)
-  - clear the cache, restart, or reset the app
-  - check for an update
-  - fetch its logs
-  - open a title
-  - drive it with a remote control: go "live" and key presses arrive in about 2 seconds
+**Private by default:**
+- While Nexus is open on the TV (only then), the TV asks the server "anything for me?" every 2 minutes, sending nothing but its ID. It asks every 2 seconds while you're "live" on it.
+- It sends data only when you ask from your end: what's on screen, what's playing, Stremio login, addons, problems (kept on the TV until asked for) and logs. Opening a TV in the dashboard, pressing Refresh or Get logs, going live, and the result of a fix all count as asking.
 
-New TVs show up as "New" and must be approved before they accept fixes.
+From the **Family TVs** screen in Nexus on your phone, or `https://support.clashpointgames.com/admin`, you can:
+- show a message on screen
+- re-sync Stremio
+- add or remove addons (on their Stremio account too)
+- clear the cache, restart or reset the app
+- check for an update
+- fetch logs
+- open a title
+- drive it with a remote control
 
-Install or update the server with `install-support.bat` (in your oracle folder). It prints the admin key you enter in the phone app or the web page.
+New TVs must be approved before they accept fixes. Install or update the server with `install-support.bat`, which prints the admin key.
