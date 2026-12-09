@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.3.7';
+  var VERSION = window.NX_CODE_VERSION || '0.3.8';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -341,6 +341,7 @@
     F.cur = e; e.classList.add('focus');
     if (e.tagName === 'INPUT') { /* keyboard only on OK */ } else if (document.activeElement && document.activeElement.tagName === 'INPUT') document.activeElement.blur();
     if (e.onfocusin2) e.onfocusin2();
+    peekFor(e);
   }
   function reveal(e) {
     // Horizontal strips scroll themselves; vertical scrollers are moved by transform.
@@ -356,7 +357,10 @@
     if (sc) {
       var inner = sc.firstElementChild;
       var top = offsetWithin(e, inner);
-      var target = Math.max(0, top - sc.clientHeight * 0.3);
+      // The banner stays put while you're on it; on the home rows the focused row sits low so the
+      // big info panel at the top has room.
+      var homeCard = e.classList.contains('card') && sc.classList.contains('scroller') && stack.length === 1;
+      var target = e.closest('.hero') ? 0 : Math.max(0, top - (homeCard ? 400 : sc.clientHeight * 0.3));
       var max = Math.max(0, inner.scrollHeight - sc.clientHeight + 40);
       var y = Math.round(Math.min(target, max));
       if (inner._y !== y) { inner._y = y; inner.style.transform = 'translate3d(0,' + (-y) + 'px,0)'; }
@@ -509,9 +513,40 @@
     c.appendChild(p);
     c.appendChild(el('div', 'name', esc(opts.label || m.name)));
     if (opts.progress != null) { var b = el('div', 'bar'); b.innerHTML = '<i style="width:' + Math.round(opts.progress * 100) + '%"></i>'; c.appendChild(b); }
+    c._m = m;
     c.onclick = opts.onclick || function () { go('detail', { type: m.type, id: m.id, name: m.name, poster: m.poster }); };
     return c;
   }
+  // ---- Info panel: what the focused card is, big, top right (with its artwork behind) ----
+  var PEEK = { t: 0, id: null };
+  // Made here too: the installed TV app only updates its code and styles, not its page.
+  if (!$('#peekbg')) { var pbg = document.createElement('div'); pbg.id = 'peekbg'; pbg.innerHTML = '<div class="pa"></div><div class="pb"></div>'; document.body.insertBefore(pbg, $('#app')); }
+  if (!$('#peek')) { var pk = document.createElement('div'); pk.id = 'peek'; document.body.insertBefore(pk, $('#app').nextSibling); }
+  function peekFor(e) {
+    var on = e && e.classList.contains('card') && e._m && stack.length === 1 && stack[0].view === 'home' && !$('#modal:not(.hidden)');
+    // Only touch the page's class when it changes (each change restyles the whole page).
+    if (!!on !== PEEK.shown) { PEEK.shown = !!on; document.body.classList.toggle('peeking', !!on); }
+    clearTimeout(PEEK.t);
+    if (!on) { PEEK.id = null; return; }
+    var m = e._m;
+    if (PEEK.id === m.id) return;
+    // A moment's wait so flicking along a row doesn't flash every title.
+    PEEK.t = setTimeout(function () { showPeek(m); }, 140);
+  }
+  function showPeek(m) {
+    PEEK.id = m.id;
+    var p = $('#peek'), bg = $('#peekbg');
+    var a = $('.pa', bg), b = $('.pb', bg), front = a.classList.contains('on') ? b : a, back = front === a ? b : a;
+    front.style.backgroundImage = 'url("' + artOf(m).replace('/background/large/', '/background/medium/') + '")'; front.classList.add('on'); back.classList.remove('on');
+    var logo = /^tt/.test(m.id) ? 'https://images.metahub.space/logo/medium/' + m.id + '/img' : null;
+    var bits = [m.releaseInfo || m.year, m.imdbRating ? '★ ' + m.imdbRating : '', m.runtime, (m.genres || m.genre || []).slice(0, 3).join(' · ')].filter(Boolean);
+    p.innerHTML = (logo ? '<img class="plogo" src="' + esc(logo) + '">' : '') + '<div class="ptitle"' + (logo ? ' style="display:none"' : '') + '>' + esc(m.name) + '</div>' +
+      '<div class="pmeta">' + bits.map(esc).join('<span>•</span>') + '</div>' + (m.description ? '<div class="pdesc">' + esc(m.description) + '</div>' : '');
+    var img = $('.plogo', p);
+    if (img) img.onerror = function () { img.remove(); $('.ptitle', p).style.display = ''; };
+    p.classList.remove('in'); void p.offsetWidth; p.classList.add('in');
+  }
+
   // ---- Featured banner --------------------------------------------------------------------------
   var HERO = { el: null, items: null, i: 0, t: 0 };
   function artOf(m) { return m.background || (/^tt/.test(m.id) ? 'https://images.metahub.space/background/large/' + m.id + '/img' : m.poster); }
