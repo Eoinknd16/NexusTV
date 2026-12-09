@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920,height=1080">
+<title>Nexus TV</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="stars"></canvas>
+<div id="app">
+  <header id="top">
+    <div class="brand">NEXUS <span>TV</span></div>
+    <nav id="tabs"></nav>
+    <div class="clock" id="clock"></div>
+  </header>
+  <main id="view"></main>
+</div>
+<div id="player" class="hidden">
+  <video id="video" playsinline></video>
+  <div id="osd">
+    <div class="osd-title" id="osdTitle"></div>
+    <div class="osd-bar"><div class="osd-buf" id="osdBuf"></div><div class="osd-fill" id="osdFill"></div></div>
+    <div class="osd-row"><span id="osdTime">0:00</span><span id="osdHint">OK pause · ◀ ▶ seek · ▲ subtitles · BACK exit</span><span id="osdDur">0:00</span></div>
+  </div>
+  <div id="playerMsg" class="hidden"></div>
+  <div id="spinner" class="hidden"></div>
+</div>
+<div id="modal" class="hidden"></div>
+<div id="toast" class="hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>
