@@ -1,0 +1,78 @@
+name: Fire TV build
+
+# The Fire TV app shares its source with the phone app (Eoinknd16/ClashPointNexus-Android,
+# "tv" flavour). This repo builds and releases it: every hour it checks for a new Nexus
+# release there and, if this repo doesn't have that version yet, builds the Fire TV APK from
+# that exact source and publishes it here. The Fire TV app's updater checks this repo.
+# Run it by hand from the Actions tab to build straight away.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Rebuild even if this version is already released'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  SOURCE_REPO: Eoinknd16/ClashPointNexus-Android
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Newest Nexus version
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(gh api "repos/$SOURCE_REPO/releases/latest" --jq .tag_name)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1 && [ "${{ inputs.force }}" != "true" ]; then
+            echo "Already have $TAG"; echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.ver.outputs.build == 'true'
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ steps.ver.outputs.tag }}
+          path: src
+
+      - uses: actions/setup-java@v4
+        if: steps.ver.outputs.build == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.ver.outputs.build == 'true'
+
+      - name: Build Fire TV APK
+        if: steps.ver.outputs.build == 'true'
+        working-directory: src
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          VERSION="${TAG#v}"
+          export NEXUS_VERSION_NAME="$VERSION"
+          export NEXUS_VERSION_CODE="${VERSION##*.}"
+          ./gradlew --no-daemon assembleTvRelease
+          cp app/build/outputs/apk/tv/release/*.apk "../nexustv-$TAG-tv.apk"
+
+      - name: Publish release
+        if: steps.ver.outputs.build == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: Nexus TV (Fire TV) ${{ steps.ver.outputs.tag }}
+          body: |
+            Fire TV build of Nexus ${{ steps.ver.outputs.tag }}, built from ${{ env.SOURCE_REPO }}@${{ steps.ver.outputs.tag }}.
+            Install `nexustv-${{ steps.ver.outputs.tag }}-tv.apk` on the Fire TV; after that it updates itself from here.
+          files: nexustv-${{ steps.ver.outputs.tag }}-tv.apk
+          make_latest: true
