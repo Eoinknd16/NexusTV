@@ -130,3 +130,8 @@ video::cue{font-size:44px;background:rgba(0,0,0,.55);color:#fff}
 @keyframes bumpU{0%,100%{transform:scale(1.08)}40%{transform:scale(1.08) translateY(-8px)}}
 @keyframes bumpD{0%,100%{transform:scale(1.08)}40%{transform:scale(1.08) translateY(8px)}}
 #osd{will-change:opacity}
+
+/* Off-screen rows skip layout and paint entirely (big win on TV chips). */
+.row{content-visibility:auto;contain-intrinsic-size:auto 470px;contain:layout style}
+.strip{contain:paint}
+.card .poster{contain:strict}
