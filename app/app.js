@@ -1369,6 +1369,10 @@
 
   // ---- Start ------------------------------------------------------------------------------------
   applyTheme(S.theme);
+  // Pick up changes to the theme you use (its author may have improved it).
+  if (S.theme && S.theme.folder) setTimeout(function () {
+    themeList().then(function (list) { var t = list.filter(function (x) { return x.folder === S.theme.folder; })[0]; if (t) setTheme(t); }, function () {});
+  }, 4000);
   stack = [{ view: 'home', params: {} }];
   render();
   if (S.auth.authKey) sync().then(function () { if (stack.length === 1 && stack[0].view === 'home') render(true); }).catch(function (e) { report('stremio', 'Stremio sync failed: ' + e.message); });
