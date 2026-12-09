@@ -67,11 +67,17 @@ async function refresh() {
   if (SEL) renderDetail(DEVS.find((d) => d.id === SEL));
 }
 const recentErr = (d) => d.errors.some((e) => Date.now() - e.at < 6 * 3600e3);
-function pick(id) { SEL = id; localStorage.setItem('nxs.sel', id); refresh(); }
+// Opening a TV asks it for its status (it reports nothing unless asked).
+async function pick(id) {
+  SEL = id; localStorage.setItem('nxs.sel', id);
+  const d = DEVS.find((x) => x.id === id);
+  if (d && d.approved && !(d.commands || []).some((c) => c.type === 'status' && !c.doneAt)) { try { await api('devices/' + id + '/commands', 'POST', { type: 'status' }); } catch (e) {} }
+  refresh();
+}
 async function cmd(type, payload, confirmText) {
   if (confirmText && !confirm(confirmText)) return;
   await api('devices/' + SEL + '/commands', 'POST', { type, payload });
-  flash(type === 'key' ? '' : 'Sent. The TV picks it up within ' + (cur().live ? 'a couple of seconds' : 'a minute') + '.');
+  flash(type === 'key' ? '' : 'Sent. The TV picks it up ' + (cur().live ? 'within a couple of seconds' : 'within 2 minutes, while Nexus is open on it') + '.');
   refresh();
 }
 const cur = () => DEVS.find((d) => d.id === SEL) || {};
@@ -92,7 +98,8 @@ function renderDetail(d) {
     <div class="row" style="align-items:center"><input id="nm" value="${esc(d.name)}" style="font-weight:600;font-size:17px"><button onclick="patch({name:$('#nm').value})">Rename</button></div>
     ${!d.approved ? `<p class="bad">This TV is new. Approve it so you can send it fixes. (Only approve TVs you recognise.)</p><div class="btns"><button class="pri" onclick="patch({approved:true})">Approve</button><button class="danger" onclick="if(confirm('Remove this TV?'))api('devices/'+SEL,'DELETE').then(()=>{SEL='';refresh()})">Remove</button></div>` : ''}
     <div class="kv" id="kv" style="margin-top:10px">
-      <b>Status</b><span>${d.online ? '<span class="ok">Online</span>' : '<span class="muted">Offline</span>'} · last seen ${ago(d.lastSeen)}</span>
+      <b>Status</b><span>${d.online ? '<span class="ok">Nexus open</span>' : '<span class="muted">Nexus closed</span>'} · last checked in ${ago(d.lastSeen)}</span>
+      <b>Report</b><span>${d.statusAt ? 'from ' + ago(d.statusAt) : '<span class="muted">none yet</span>'} <button style="padding:3px 10px;margin-left:6px" onclick="cmd('status')">Refresh</button></span>
       <b>App</b><span>${esc(d.platform)} · Nexus v${esc(d.version || '?')}${st.model ? ' · ' + esc(st.model) : ''}</span>
       <b>On screen</b><span>${esc(st.screen || '—')}</span>
       <b>Playing</b><span>${playing}</span>
@@ -104,6 +111,7 @@ function renderDetail(d) {
   <div class="card">
     <h2>Quick fixes</h2>
     <div class="btns">
+      <button onclick="cmd('status')">Get status & problems</button>
       <button onclick="cmd('resync')">Re-sync Stremio</button>
       <button onclick="cmd('clearCache')">Clear cache</button>
       <button onclick="cmd('restart')">Restart app</button>
