@@ -27,3 +27,10 @@ The TV side of Nexus, rebuilt as a web app for Samsung (Tizen) TVs. It runs thro
 - Direct-link sources play: debrid (Real-Debrid and similar), HTTP and HLS. Torrent-only sources are shown greyed out, because the TV can't stream torrents.
 - Subtitles come from OpenSubtitles. Pick a default language in Settings, or press ▲ while watching.
 - Plain HTML/CSS/JS in `app/`, with no build step. `package.json` holds the TizenBrew module info (`packageType: app`).
+
+## Fire TV (Android) version
+
+The Fire TV app is released here too, under [Releases](../../releases): `nexustv-vX-tv.apk`.
+- Its source is shared with the phone app in [ClashPointNexus-Android](https://github.com/Eoinknd16/ClashPointNexus-Android) (the `tv` flavour).
+- `.github/workflows/firetv.yml` checks for a new Nexus version every hour. When there is one, it builds the Fire TV APK from that exact source and publishes it here.
+- The Fire TV app's built-in updater checks this repo.
