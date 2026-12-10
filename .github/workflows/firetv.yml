@@ -67,6 +67,8 @@ jobs:
           export NEXUS_VERSION_CODE="${VERSION##*.}"
           ./gradlew --no-daemon assembleTvRelease
           cp app/build/outputs/apk/tv/release/*.apk "../nexustv-$TAG-tv.apk"
+          # Same file under a fixed name, so clashpointgames.com can always link the newest one.
+          cp app/build/outputs/apk/tv/release/*.apk "../Nexus-FireTV.apk"
 
       - uses: actions/checkout@v4
         if: steps.ver.outputs.build == 'true'
@@ -90,5 +92,6 @@ jobs:
             Samsung TV: install with TizenBrew Installer › install from GitHub › `Eoinknd16/NexusTV` (uses `NexusTV.wgt`); it keeps itself up to date.
           files: |
             nexustv-${{ steps.ver.outputs.src }}-tv.apk
+            Nexus-FireTV.apk
             NexusTV.wgt
           make_latest: true
