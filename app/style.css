@@ -298,3 +298,45 @@ body.shell-guide .peekspace{height:300px}
 body.shell-guide #peek{left:80px;right:auto;width:1100px}
 body.shell-guide #peekbg>div{left:auto}
 .row.v-feature h2{margin-top:0}
+/* ---- Cinema shell: full-screen art, one row ---- */
+.cin{position:absolute;left:0;right:0;top:-110px;bottom:0;overflow:hidden;background:#000}
+body.shell-cinema header{position:relative;z-index:3;background:linear-gradient(180deg,rgba(0,0,0,.75),transparent)}
+body.shell-cinema #stars{visibility:hidden}
+.cbg{position:absolute;inset:0;background:center 22%/cover no-repeat;opacity:0;transition:opacity .8s ease;will-change:opacity}
+.cbg.on{opacity:1}
+.cshade{position:absolute;inset:0;background:linear-gradient(0deg,var(--bg) 6%,rgba(0,0,0,.6) 36%,rgba(0,0,0,0) 62%),linear-gradient(90deg,rgba(0,0,0,.78) 0%,rgba(0,0,0,0) 58%)}
+.cin.center .cshade{background:radial-gradient(ellipse at 50% 38%,rgba(0,0,0,0),rgba(0,0,0,.45) 65%),linear-gradient(0deg,var(--bg) 8%,rgba(0,0,0,.45) 40%,rgba(0,0,0,0) 66%)}
+.cinfo{position:absolute;left:84px;bottom:400px;width:980px}
+.cin.center .cinfo{left:0;right:0;width:auto;text-align:center;display:flex;flex-direction:column;align-items:center;bottom:470px}
+.cin.tall .cinfo{bottom:470px}
+.cinfo.in{animation:trFade .45s ease}
+.clogo{max-width:640px;max-height:170px;object-fit:contain;object-position:left bottom;display:block;margin-bottom:18px}
+.cin.center .clogo{object-position:center bottom}
+.ctitle{font-size:92px;font-weight:900;line-height:.98;letter-spacing:-1px;text-shadow:0 4px 30px rgba(0,0,0,.5);margin-bottom:16px}
+.cmeta{font-size:25px;color:#e6e6e6;margin-bottom:14px}
+.cmeta span{margin:0 14px;color:var(--cyan)}
+.cdesc{font-size:24px;line-height:1.45;color:#d0d0d0;max-width:960px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.chint{margin-top:22px;font-size:19px;color:#9a9a9a;letter-spacing:1px;white-space:pre}
+.crow{position:absolute;left:84px;right:0;bottom:56px}
+.cin.center .crow{left:0}
+.cname{display:flex;align-items:baseline;gap:26px;margin-bottom:26px}
+.cin.center .cname{justify-content:center}
+.cname b{font-size:30px;font-weight:800}
+.cname span{font-size:20px;color:#8c8c8c}
+.crow.flip .cname b{animation:trSlide .35s var(--ease)}
+.crow.flip .ctrack{animation:trFade .35s ease}
+.ctrack{display:flex;gap:22px;align-items:flex-end;transition:transform .42s var(--ease);will-change:transform}
+.cc{position:relative;flex:0 0 auto;border-radius:6px;overflow:hidden;background:#111;transition:transform .28s var(--ease),opacity .3s;transform-origin:left bottom;opacity:.8}
+.cin.center .cc{transform-origin:center bottom}
+.cin.wide .cc{width:300px;height:169px}
+.cin.tall .cc{width:170px;height:255px}
+.cc img{width:100%;height:100%;object-fit:cover;display:block}
+.cc.on{opacity:1;transform:scale(1.06);box-shadow:0 0 0 4px #fff}
+.cstage.focus~.crow .cc.on,.cin .cstage.focus{outline:none}
+.cc .tick{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:50%;background:var(--good);color:#06120a;font-style:normal;font-weight:900;display:flex;align-items:center;justify-content:center}
+.cc u{position:absolute;left:0;bottom:0;height:5px;background:var(--cyan)}
+.cstage{position:absolute;inset:0;outline:none}
+.clist{position:absolute;right:84px;top:150px;text-align:right;font-size:20px;color:#8c8c8c;line-height:1.9}
+.clist .on{color:#fff;font-weight:700;border-right:4px solid var(--cyan);padding-right:12px}
+body.shell-cinema #view{overflow:visible}
+body.shell-cinema header{background:linear-gradient(180deg,rgba(0,0,0,.7),rgba(0,0,0,0))!important}

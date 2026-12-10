@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.4.1';
+  var VERSION = window.NX_CODE_VERSION || '0.4.2';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -232,7 +232,7 @@
   // ---- Theme options: every theme can be tuned (its own variants first, then the common ones) ----
   function swatch(label, hex) { return { label: label, swatch: hex, patch: { colors: { accent: hex } } }; }
   var COMMON_OPTIONS = [
-    { id: 'shell', label: 'How you browse', choices: [{ label: 'Classic rows', patch: { media: { shell: null } } }, { label: 'Side menu + wall', patch: { media: { shell: 'rail' } } }, { label: 'Cover-flow', patch: { media: { shell: 'coverflow' } } }, { label: 'TV guide', patch: { media: { shell: 'guide' } } }, { label: 'Magazine', patch: { media: { shell: 'magazine' } } }] },
+    { id: 'shell', label: 'How you browse', choices: [{ label: 'Classic rows', patch: { media: { shell: null } } }, { label: 'Cinema (full-screen art)', patch: { media: { shell: 'cinema' } } }, { label: 'Side menu + wall', patch: { media: { shell: 'rail' } } }, { label: 'Cover-flow', patch: { media: { shell: 'coverflow' } } }, { label: 'TV guide', patch: { media: { shell: 'guide' } } }, { label: 'Magazine', patch: { media: { shell: 'magazine' } } }] },
     { id: 'accent', label: 'Highlight colour', choices: [swatch('Red', '#E50914'), swatch('Blue', '#3D8BFF'), swatch('Cyan', '#40E0FF'), swatch('Green', '#3DDC97'), swatch('Gold', '#D4AF37'), swatch('Pink', '#FF5CA8'), swatch('Purple', '#A06BFF'), swatch('White', '#F5F5F7')] },
     { id: 'layout', label: 'Top of the screen', choices: [{ label: 'Featured banner', patch: { media: { layout: 'hero' } } }, { label: 'Rows only', patch: { media: { layout: 'rows' } } }] },
     { id: 'cards', label: 'Cards', choices: [{ label: 'Posters', patch: { media: { cards: 'poster' } } }, { label: 'Wide artwork', patch: { media: { cards: 'landscape' } } }, { label: 'Compact', patch: { media: { cards: 'compact' } } }] },
@@ -566,7 +566,7 @@
   if (!$('#peek')) { var pk = document.createElement('div'); pk.id = 'peek'; document.body.insertBefore(pk, $('#app').nextSibling); }
   function peekFor(e) {
     var sh = (S.theme && S.theme.media || {}).shell;
-    var on = e && e.classList.contains('card') && e._m && stack.length === 1 && stack[0].view === 'home' && !$('#modal:not(.hidden)') && sh !== 'rail' && sh !== 'coverflow';
+    var on = e && e.classList.contains('card') && e._m && stack.length === 1 && stack[0].view === 'home' && !$('#modal:not(.hidden)') && sh !== 'rail' && sh !== 'coverflow' && sh !== 'cinema';
     // Only touch the page's class when it changes (each change restyles the whole page).
     if (!!on !== PEEK.shown) { PEEK.shown = !!on; document.body.classList.toggle('peeking', !!on); }
     clearTimeout(PEEK.t);
@@ -621,6 +621,82 @@
     t.innerHTML = h; return t;
   }
   var SHELLS = {
+    // Cinema: the selected title fills the screen; its name and details sit just above the only row.
+    // Left/right picks, up/down switches rows, OK opens it, Play plays.
+    cinema: function (v, sc, inner, defs) {
+      sc.remove();
+      var md = (S.theme && S.theme.media || {}), centered = md.cinema === 'center', wide = md.cards !== 'poster';
+      var cn = el('div', 'cin' + (centered ? ' center' : '') + (wide ? ' wide' : ' tall')); v.appendChild(cn);
+      cn.innerHTML = '<div class="cbg a"></div><div class="cbg b"></div><div class="cshade"></div>' +
+        '<div class="cinfo"><img class="clogo"><div class="ctitle"></div><div class="cmeta"></div><div class="cdesc"></div><div class="chint">OK  More info     ▶  Play</div></div>' +
+        '<div class="crow"><div class="cname"><b></b><span class="cup"></span><span class="cdown"></span></div><div class="ctrack"></div></div>' +
+        (md.rowList ? '<div class="clist"></div>' : '');
+      var stage = el('div', 'cstage'); stage.setAttribute('data-f', ''); stage.id = 'cin-stage'; cn.appendChild(stage);
+      var track = $('.ctrack', cn), r = 0, i = 0, items = [], cache = {}, t1 = 0, t2 = 0, shownId = null;
+      var cw = wide ? 300 : 170;
+      function cur() { var m = items[i]; return m && (m.meta || m); }
+      function info(full) {
+        var m = cur(); if (!m) return;
+        var f = full || {};
+        var bits = [f.releaseInfo || m.releaseInfo || m.year, f.runtime, ((f.genres || m.genres || []).slice(0, 3)).join(' · '), (f.imdbRating || m.imdbRating) ? '★ ' + (f.imdbRating || m.imdbRating) : ''].filter(Boolean);
+        $('.cmeta', cn).innerHTML = bits.map(esc).join('<span>•</span>');
+        $('.cdesc', cn).textContent = f.description || m.description || '';
+      }
+      function show() {
+        var m = cur(); if (!m || m.id === shownId) return; shownId = m.id;
+        var a = $('.cbg.a', cn), b = $('.cbg.b', cn), front = a.classList.contains('on') ? b : a;
+        front.style.backgroundImage = 'url("' + artOf(m) + '")'; front.classList.add('on'); (front === a ? b : a).classList.remove('on');
+        var logo = $('.clogo', cn), title = $('.ctitle', cn);
+        title.textContent = m.name; title.style.display = 'none'; logo.style.display = 'none';
+        if (/^tt/.test(m.id)) { logo.onload = function () { logo.style.display = ''; }; logo.onerror = function () { title.style.display = ''; }; logo.src = 'https://images.metahub.space/logo/medium/' + m.id + '/img'; }
+        else title.style.display = '';
+        info(PEEK_META[m.type + ':' + m.id]);
+        var ci = $('.cinfo', cn); ci.classList.remove('in'); void ci.offsetWidth; ci.classList.add('in');
+        clearTimeout(t2);
+        t2 = setTimeout(function () {
+          var key = m.type + ':' + m.id;
+          (PEEK_META[key] ? Promise.resolve(PEEK_META[key]) : meta(m.type, m.id)).then(function (f) { PEEK_META[key] = f; if (cur() && cur().id === m.id) info(f); }, function () {});
+        }, 800);
+      }
+      function paint() {
+        var kids = track.children;
+        for (var k = 0; k < kids.length; k++) kids[k].classList.toggle('on', k === i);
+        // Selected card stays at the left edge (or the middle when centred).
+        var x = centered ? 960 - cw / 2 - i * (cw + 22) : -i * (cw + 22);
+        track.style.transform = 'translate3d(' + x + 'px,0,0)';
+        clearTimeout(t1); t1 = setTimeout(show, shownId ? 260 : 0);
+      }
+      function load(nr) {
+        r = nr; i = 0; shownId = shownId;
+        $('.cname b', cn).textContent = defs[r].title;
+        $('.cup', cn).textContent = defs[r - 1] ? '▲ ' + defs[r - 1].title : '';
+        $('.cdown', cn).textContent = defs[r + 1] ? '▼ ' + defs[r + 1].title : '';
+        var lst = $('.clist', cn);
+        if (lst) lst.innerHTML = defs.map(function (d, j) { return '<div' + (j === r ? ' class="on"' : '') + '>' + esc(d.title) + '</div>'; }).join('');
+        var row = $('.crow', cn); row.classList.remove('flip'); void row.offsetWidth; row.classList.add('flip');
+        (cache[r] ? Promise.resolve(cache[r]) : Promise.resolve().then(defs[r].load)).then(function (list) {
+          cache[r] = list || []; if (r !== nr) return;
+          items = cache[r].slice(0, 30);
+          track.innerHTML = items.map(function (x) {
+            var m = x.meta || x, pr = S.progress[m.id], f = pr && pr.dur ? Math.min(1, pr.pos / pr.dur) : 0;
+            return '<div class="cc"><img decoding="async" src="' + esc(wide ? artOf(m).replace('/background/large/', '/background/medium/') : (m.poster || '')) + '">' +
+              (isWatched(m.id) ? '<i class="tick">✓</i>' : '') + (f > 0.02 && f < 0.95 ? '<u style="width:' + Math.round(f * 100) + '%"></u>' : '') + '</div>';
+          }).join('');
+          paint();
+        });
+      }
+      stage._keys = function (k) {
+        if (k === 37) { if (i > 0) { i--; paint(); } return true; }
+        if (k === 39) { if (i < items.length - 1) { i++; paint(); } return true; }
+        if (k === 40) { if (r < defs.length - 1) load(r + 1); return true; }
+        if (k === 38) { if (r > 0) { load(r - 1); return true; } return false; }
+        var m = cur(); if (!m) return false;
+        if (k === 13) { go('detail', { type: m.type, id: m.id, name: m.name, poster: m.poster }); return true; }
+        if (k === 415 || k === 10252) { Promise.resolve().then(function () { return playTitle({ type: m.type, id: m.id }); }).catch(function () { go('detail', { type: m.type, id: m.id, name: m.name, poster: m.poster }); }); return true; }
+        return false;
+      };
+      if (defs.length) { load(0); setTimeout(function () { if (!F.cur || F.cur.classList.contains('tab')) setFocus(stage); }, 40); }
+    },
     // A menu rail down the left with every row; the one you're on fills a big poster wall.
     rail: function (v, sc, inner, defs) {
       sc.remove();
