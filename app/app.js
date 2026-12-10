@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.5.0';
+  var VERSION = window.NX_CODE_VERSION || '0.5.1';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -367,6 +367,8 @@
   // ---- Focus engine (D-pad spatial navigation) ---------------------------------------------------
   var F = { cur: null, scope: null };
   function focusables() {
+    // A pop-up or player that has gone away must never keep the remote trapped inside it.
+    if (F.scope && (!document.body.contains(F.scope) || F.scope.classList.contains('hidden') || (F.scope.id === 'modal' && !F.scope.firstChild))) F.scope = null;
     var root = F.scope || document;
     return Array.prototype.filter.call(root.querySelectorAll('[data-f]'), function (e) {
       return e.offsetParent !== null || e === document.activeElement;
@@ -1287,7 +1289,7 @@
   }
   function closeModal() {
     var m = $('#modal'); m.classList.add('hidden'); m.innerHTML = ''; F.scope = null;
-    if (!$('#player').classList.contains('hidden')) { F.scope = $('#player'); return; }
+    if (!$('#player').classList.contains('hidden') && (P.on || L.full)) { F.scope = $('#player'); return; }
     if (modalPrevFocus && document.body.contains(modalPrevFocus)) setFocus(modalPrevFocus); else setFocus(focusables()[0]);
   }
 
@@ -1313,10 +1315,16 @@
       var a = {}, inf = info || ''; attr.lastIndex = 0;
       while ((m = attr.exec(inf))) a[m[1].toLowerCase()] = m[2];
       var q = inf.lastIndexOf('",'), name = (q >= 0 ? inf.slice(q + 2) : inf.slice(inf.indexOf(',') + 1)).trim() || a['tvg-name'] || 'Channel ' + (i + 1);
-      out.push({ key: list.id + '|' + i, num: +a['tvg-chno'] || start + out.length + 1, name: name, logo: a['tvg-logo'] || '', group: a['group-title'] || grp || 'Other', url: line, tvg: a['tvg-id'] || a['tvg-name'] || name });
+      out.push({ key: list.id + '|' + i, num: +a['tvg-chno'] || 0, name: name, logo: a['tvg-logo'] || '', group: a['group-title'] || grp || 'Other', url: line, tvg: a['tvg-id'] || a['tvg-name'] || name });
       i++; info = null; grp = null;
     });
-    return { chans: out, epg: epg };
+    // Your choices from the channel picker: groups to bring in (none set = all) and single channels left out.
+    var gs = list.groups ? {} : null; (list.groups || []).forEach(function (g) { gs[g] = 1; });
+    var hid = {}; (list.hidden || []).forEach(function (h) { hid[h] = 1; });
+    var all = out;
+    out = out.filter(function (c) { return (!gs || gs[c.group]) && !hid[c.group + '\u0001' + c.name]; });
+    out.forEach(function (c, j) { if (!c.num) c.num = start + j + 1; });
+    return { chans: out, epg: epg, all: all };
   }
   function fetchText(url) {
     return fetch(url).then(function (r) {
@@ -1371,6 +1379,7 @@
     lists.reduce(function (pr, l) {
       return pr.then(function () {
         return fetchText(l.url).then(function (t) {
+          L.raw = L.raw || {}; L.raw[l.id] = t;
           var r = parseM3u(l, t, chans.length); chans = chans.concat(r.chans);
           var g = l.epg ? [l.epg] : r.epg; if (g.length) guideJobs.push({ urls: g, chans: r.chans, name: l.name });
         }).catch(function (e) { L.err = l.name + ': ' + e.message; report('iptv', 'Playlist ' + l.name + ' failed: ' + e.message); });
@@ -1587,6 +1596,7 @@
     lp.appendChild(button(S.iptv.on ? 'Live TV tab: On' : 'Live TV tab: Off', S.iptv.on, function () { S.iptv.on = !S.iptv.on; saveIptv(); render(true); }));
     S.iptv.lists.forEach(function (l) {
       var r = el('div', 'addon'); r.innerHTML = '<div><b>' + esc(l.name) + '</b><br><small>' + esc(l.url.replace(/(username|password|user|pass)=[^&]*/gi, '$1=…')) + '</small></div>';
+      r.appendChild(button('Choose channels', false, function () { iptvPicker(l); }));
       r.appendChild(button('Remove', false, function () { S.iptv.lists = S.iptv.lists.filter(function (x) { return x.id !== l.id; }); saveIptv(); L.at = 0; render(true); }));
       lp.appendChild(r);
     });
@@ -1599,11 +1609,50 @@
     }));
     if (S.iptv.lists.length) lp.appendChild(button('Reload channels & guide', false, function () { L.at = 0; liveLoad(true); toast('Reloading…'); }));
   }
-  function iptvAdd(name, url, epg) {
+  function iptvAdd(name, url, epg, groups, hidden) {
     url = String(url || '').trim();
-    S.iptv.lists = S.iptv.lists.filter(function (x) { return x.url !== url; }).concat([{ id: Date.now().toString(36), name: String(name || '').trim() || 'Playlist ' + (S.iptv.lists.length + 1), url: url, epg: String(epg || '').trim() }]);
+    var ex = S.iptv.lists.filter(function (x) { return x.url === url; })[0];
+    var l = ex || { id: Date.now().toString(36) };
+    l.name = String(name || '').trim() || l.name || 'Playlist ' + (S.iptv.lists.length + 1);
+    l.url = url; l.epg = String(epg || '').trim();
+    l.groups = groups || null; l.hidden = hidden || [];
+    if (!ex) S.iptv.lists.push(l);
     S.iptv.on = true; saveIptv(); L.at = 0;
-    toast('Added ' + S.iptv.lists[S.iptv.lists.length - 1].name + '. Find it in the Live TV tab.');
+    toast((ex ? 'Updated ' : 'Added ') + l.name + '. Find it in the Live TV tab.');
+  }
+  // Pick which groups a playlist brings in. (Single channels can be picked on the phone.)
+  function iptvPicker(l) {
+    var d = el('div', 'dialog picker'); d.innerHTML = '<h3>Choose channels · ' + esc(l.name) + '</h3><p>Loading the playlist…</p>';
+    showModal(d);
+    var go = function (text) {
+      var r = parseM3u({ id: l.id }, text, 0), by = {}, order = [];
+      r.all.forEach(function (c) { if (!by[c.group]) { by[c.group] = []; order.push(c.group); } by[c.group].push(c); });
+      order.sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
+      var on = {}; order.forEach(function (g) { on[g] = !l.groups || l.groups.indexOf(g) >= 0; });
+      function count() { var n = 0; order.forEach(function (g) { if (on[g]) n += by[g].length; }); return n; }
+      d.innerHTML = ''; var h = el('h3', '', 'Choose channels · ' + esc(l.name)); d.appendChild(h);
+      var info = el('p', '', ''); d.appendChild(info);
+      function upd() { info.textContent = count() + ' of ' + r.all.length + ' channels · ' + order.filter(function (g) { return on[g]; }).length + ' of ' + order.length + ' groups'; }
+      var top = el('div', 'row'); d.appendChild(top);
+      top.appendChild(button('Save', true, function () {
+        var all = order.every(function (g) { return on[g]; });
+        l.groups = all ? null : order.filter(function (g) { return on[g]; });
+        if (l.groups) l.hidden = (l.hidden || []).filter(function (x) { return on[x.split('\u0001')[0]]; });
+        saveIptv(); L.at = 0; closeModal(); toast('Saved. Live TV is reloading.'); liveLoad(true); render(true);
+      }));
+      top.appendChild(button('Everything', false, function () { order.forEach(function (g) { on[g] = true; }); paint(); }));
+      top.appendChild(button('Nothing', false, function () { order.forEach(function (g) { on[g] = false; }); paint(); }));
+      var box = el('div', 'list pick-list'), inner = el('div'); box.appendChild(inner); d.appendChild(box);
+      var rows = order.map(function (g) {
+        var b = el('div', 'btn pick-g'); b.setAttribute('data-f', '');
+        b.onclick = function () { on[g] = !on[g]; paint(); };
+        inner.appendChild(b); return [g, b];
+      });
+      function paint() { rows.forEach(function (x) { var g = x[0]; x[1].innerHTML = '<span class="ck">' + (on[g] ? '✓' : '') + '</span>' + esc(g) + '<small>' + by[g].length + '</small>'; x[1].classList.toggle('on', on[g]); }); upd(); }
+      paint(); setFocus(rows.length ? rows[0][1] : top.firstChild);
+    };
+    var t = L.raw && L.raw[l.id];
+    if (t) go(t); else fetchText(l.url).then(function (x) { L.raw = L.raw || {}; L.raw[l.id] = x; go(x); }).catch(function (e) { d.querySelector('p').textContent = 'Couldn\'t load it: ' + e.message; });
   }
 
   // ---- Player -----------------------------------------------------------------------------------
@@ -1864,7 +1913,7 @@
   function runFix(type, p, setAfter) {
     switch (type) {
       case 'status': Sup.wantStatus = true; return 'Status coming';
-      case 'iptvAdd': if (!/^https?:\/\//.test(String(p.url || ''))) throw new Error('Not a link'); iptvAdd(p.name, p.url, p.epg); if (stack.length === 1 && !P.on && !L.full) render(true); return 'Added ' + (p.name || 'playlist') + ' to Live TV';
+      case 'iptvAdd': if (!/^https?:\/\//.test(String(p.url || ''))) throw new Error('Not a link'); iptvAdd(p.name, p.url, p.epg, p.groups ? JSON.parse(p.groups) : null, p.hidden ? JSON.parse(p.hidden) : []); if (stack.length === 1 && !P.on && !L.full) render(true); return 'Added ' + (p.name || 'playlist') + ' to Live TV';
       case 'play': if (!P.on) throw new Error('Nothing is playing'); video.play(); showOsd(); return 'Playing';
       case 'pause': if (!P.on) throw new Error('Nothing is playing'); video.pause(); showOsd(); return 'Paused';
       case 'togglePause': if (!P.on) throw new Error('Nothing is playing'); togglePause(); return video.paused ? 'Paused' : 'Playing';
