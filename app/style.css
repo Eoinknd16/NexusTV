@@ -226,3 +226,8 @@ body.fx-glow .card:after{box-shadow:0 0 22px 2px var(--cyan)}
 #peek .pcast{font-size:20px;color:var(--muted);margin-top:12px;opacity:.8}
 /* While browsing rows the starfield isn't visible anyway: stop drawing it (one less full-screen layer) */
 body.peeking #stars{visibility:hidden}
+/* Theme options */
+.optrow{display:flex;align-items:center;gap:24px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+.optrow .ol{flex:0 0 280px;font-size:22px;color:var(--muted)}
+.optrow .seasons{margin:0}
+.chip .sw{display:inline-block;width:18px;height:18px;border-radius:50%;margin-right:10px;vertical-align:-2px;border:2px solid rgba(255,255,255,.3)}
