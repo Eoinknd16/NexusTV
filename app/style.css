@@ -231,3 +231,70 @@ body.peeking #stars{visibility:hidden}
 .optrow .ol{flex:0 0 280px;font-size:22px;color:var(--muted)}
 .optrow .seasons{margin:0}
 .chip .sw{display:inline-block;width:18px;height:18px;border-radius:50%;margin-right:10px;vertical-align:-2px;border:2px solid rgba(255,255,255,.3)}
+/* ================= Shells ================= */
+/* Rail: menu down the left, poster wall on the right */
+.railwrap{position:absolute;inset:0;display:flex}
+.rail{position:relative;flex:0 0 400px;height:100%;overflow:hidden;padding:10px 0 0 60px}
+.ritem{display:flex;align-items:center;gap:18px;padding:16px 22px;margin:0 20px 6px 0;border-radius:14px;font-size:24px;color:var(--muted);border:2px solid transparent;transition:background-color .2s,color .2s,transform .22s var(--ease)}
+.ritem span{font-size:16px;font-weight:800;letter-spacing:2px;color:var(--cyan);opacity:.6}
+.ritem.sel{color:var(--text);background:rgba(255,255,255,.06)}
+.ritem.focus{color:var(--text);background:var(--line);border-color:var(--cyan);transform:translateX(8px)}
+.railmain{position:relative!important;flex:1;height:100%;padding:0 60px 80px 20px!important}
+.railhead{display:flex;align-items:baseline;gap:24px;margin:6px 0 24px}
+.railhead .rk{font-size:90px;font-weight:900;color:var(--cyan);opacity:.25;line-height:.9}
+.railhead .rn{font-size:54px;font-weight:800}
+.wall{display:flex;flex-wrap:wrap;gap:26px 24px}
+.wall.in .card{animation:wallIn .45s var(--ease) both}
+.wall.in .card:nth-child(2){animation-delay:.03s}.wall.in .card:nth-child(3){animation-delay:.06s}.wall.in .card:nth-child(4){animation-delay:.09s}.wall.in .card:nth-child(5){animation-delay:.12s}.wall.in .card:nth-child(n+6){animation-delay:.15s}
+@keyframes wallIn{from{opacity:0;transform:translate3d(0,26px,0)}to{opacity:1;transform:none}}
+body.shell-rail #tabs{opacity:.9}
+/* Coverflow */
+.cf{position:absolute;inset:0;perspective:1400px;overflow:hidden}
+.cfbg{position:absolute;inset:0;background:center 20%/cover no-repeat;opacity:0;transition:opacity .9s ease;will-change:opacity}
+.cfbg.on{opacity:.75}
+.cfshade{position:absolute;inset:0;background:linear-gradient(0deg,var(--bg) 18%,rgba(0,0,0,.35) 55%,rgba(0,0,0,.55)),linear-gradient(90deg,rgba(0,0,0,.65),transparent 60%)}
+.cfinfo{position:absolute;left:90px;top:40px;width:900px}
+.cft{font-size:66px;font-weight:900;line-height:1.02;text-shadow:0 4px 30px rgba(0,0,0,.6)}
+.cfm{font-size:24px;margin-top:14px;opacity:.85}
+.cfd{font-size:23px;line-height:1.45;color:var(--muted);margin-top:14px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.cfrow{position:absolute;left:90px;bottom:420px;font-size:22px;letter-spacing:4px;text-transform:uppercase;color:var(--cyan)}
+.cfrow .cfx{margin-left:30px;color:var(--muted);letter-spacing:1px;text-transform:none;font-size:18px}
+.cf.flip .cfrow{animation:trSlide .4s var(--ease)}
+.cfstage{position:absolute;left:0;right:0;bottom:60px;height:360px;transform-style:preserve-3d;outline:none}
+.cov{position:absolute;left:50%;top:0;width:230px;height:345px;margin-left:-115px;border-radius:12px;overflow:hidden;transition:transform .5s var(--ease);background:#111a28;box-shadow:0 20px 40px rgba(0,0,0,.5)}
+.cov img{width:100%;height:100%;object-fit:cover;display:block}
+.cov.c{outline:4px solid transparent}
+.cfstage.focus .cov.c{outline-color:var(--cyan)}
+/* Guide: rows become channels on a timeline */
+.gtimes{display:flex;margin:0 0 6px 330px;font-size:20px;color:var(--muted)}
+.gtimes span{flex:0 0 200px;border-left:2px solid var(--line);padding:4px 10px}
+.gtimes span:first-child{color:var(--cyan);font-weight:700}
+.row.v-guide{display:flex;align-items:stretch;margin:0;border-top:1px solid var(--line)}
+.row.v-guide h2{flex:0 0 330px;margin:0;padding:22px 20px 0 80px;font-size:22px}
+.row.v-guide h2 b{display:block;font-size:34px;color:var(--cyan);font-weight:900}
+.row.v-guide .strip{flex:1;padding:12px 0}
+.row.v-guide .track{gap:8px}
+.card.prog{height:120px}
+.card.prog.s1{width:192px}.card.prog.s2{width:392px}.card.prog.s3{width:592px}
+.card.prog .poster{width:100%!important;height:120px!important;border-radius:10px}
+.card.prog:after{width:calc(100% + 10px)!important;height:130px!important;border-radius:14px}
+.card.prog .poster img{opacity:.35!important}
+.card.prog .ltitle{font-size:24px;background:none;padding:14px 16px;top:24px;bottom:auto;white-space:normal}
+.card.prog .ptime{position:absolute;left:16px;top:12px;font-size:18px;color:var(--cyan);font-weight:700}
+.card.prog .name,.card.prog .bar{display:none}
+.card.prog.focus{transform:none}
+.card.prog.focus .poster{background:var(--line)}
+/* Magazine: each row a different page layout */
+.row.v-top10 .track{gap:70px;padding-left:40px}
+.card.ranked .rank{position:absolute;left:-74px;bottom:44px;font-size:240px;font-weight:900;line-height:.8;color:transparent;-webkit-text-stroke:4px var(--cyan);z-index:-1;letter-spacing:-12px}
+.card.big{--pw:760px}
+.card.big .poster{height:calc(var(--pw) * .5625)!important}
+.card.big:after{width:calc(var(--pw) + 10px)!important;height:calc(var(--pw) * .5625 + 10px)!important}
+.card.big .ltitle{font-size:40px;padding:80px 26px 20px}
+.row.v-feature h2,.row.v-top10 h2{font-size:40px;font-weight:900}
+.row.v-land .card{--pw:420px}
+.peekspace{height:330px}
+body.shell-guide .peekspace{height:300px}
+body.shell-guide #peek{left:80px;right:auto;width:1100px}
+body.shell-guide #peekbg>div{left:auto}
+.row.v-feature h2{margin-top:0}
