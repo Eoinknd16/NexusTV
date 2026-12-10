@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.3.10';
+  var VERSION = window.NX_CODE_VERSION || '0.3.11';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -228,7 +228,44 @@
     if (t.hero) { document.body.style.backgroundImage = 'linear-gradient(' + veil + '),url("' + t.hero + '")'; document.body.style.backgroundSize = 'cover'; if (stars) stars.style.opacity = '0'; }
     else if (t.backdrop === 'plain' && stars) stars.style.opacity = '0';
   }
-  function setTheme(t) { S.theme = t ? { folder: t.folder, name: t.name, colors: t.colors, hero: t.hero, backdrop: t.backdrop, media: t.media, font: t.font } : null; save('theme', S.theme); applyTheme(S.theme); }
+  // ---- Theme options: every theme can be tuned (its own variants first, then the common ones) ----
+  function swatch(label, hex) { return { label: label, swatch: hex, patch: { colors: { accent: hex } } }; }
+  var COMMON_OPTIONS = [
+    { id: 'accent', label: 'Highlight colour', choices: [swatch('Red', '#E50914'), swatch('Blue', '#3D8BFF'), swatch('Cyan', '#40E0FF'), swatch('Green', '#3DDC97'), swatch('Gold', '#D4AF37'), swatch('Pink', '#FF5CA8'), swatch('Purple', '#A06BFF'), swatch('White', '#F5F5F7')] },
+    { id: 'layout', label: 'Top of the screen', choices: [{ label: 'Featured banner', patch: { media: { layout: 'hero' } } }, { label: 'Rows only', patch: { media: { layout: 'rows' } } }] },
+    { id: 'cards', label: 'Cards', choices: [{ label: 'Posters', patch: { media: { cards: 'poster' } } }, { label: 'Wide artwork', patch: { media: { cards: 'landscape' } } }, { label: 'Compact', patch: { media: { cards: 'compact' } } }] },
+    { id: 'size', label: 'Poster size', choices: [{ label: 'Small', patch: { media: { posterSize: 'small' } } }, { label: 'Medium', patch: { media: { posterSize: 'medium' } } }, { label: 'Large', patch: { media: { posterSize: 'large' } } }] },
+    { id: 'corners', label: 'Corners', choices: [{ label: 'Square', patch: { media: { posterRadius: 0 } } }, { label: 'Slight', patch: { media: { posterRadius: 6 } } }, { label: 'Rounded', patch: { media: { posterRadius: 16 } } }, { label: 'Round', patch: { media: { posterRadius: 26 } } }] },
+    { id: 'focus', label: 'Selected item', choices: [{ label: 'Lift', patch: { media: { focus: 'lift' } } }, { label: 'Glow', patch: { media: { focus: 'glow' } } }, { label: 'Outline', patch: { media: { focus: 'ring' } } }, { label: 'Underline', patch: { media: { focus: 'underline' } } }] },
+    { id: 'titles', label: 'Titles under posters', choices: [{ label: 'Show', patch: { media: { titles: true } } }, { label: 'Hide', patch: { media: { titles: false } } }] },
+    { id: 'bg', label: 'Background', choices: [{ label: 'Theme picture', patch: {} }, { label: 'Stars', patch: { hero: null, backdrop: 'stars' } }, { label: 'Plain', patch: { hero: null, backdrop: 'plain' } }] },
+    { id: 'font', label: 'Font', choices: ['Inter', 'Outfit', 'Sora', 'Manrope', 'Playfair', 'Space Grotesk', 'JetBrainsMono'].map(function (f) { return { label: f === 'JetBrainsMono' ? 'Mono' : f, patch: { font: f } }; }) },
+    { id: 'headings', label: 'Row headings', choices: [{ label: 'Bold', patch: { media: { rowTitle: 'bold' } } }, { label: 'Light', patch: { media: { rowTitle: 'light' } } }, { label: 'Capitals', patch: { media: { rowTitle: 'caps' } } }] },
+    { id: 'menu', label: 'Menu style', choices: [{ label: 'Pills', patch: { media: { header: 'pills' } } }, { label: 'Underline', patch: { media: { header: 'underline' } } }, { label: 'Minimal', patch: { media: { header: 'minimal' } } }] },
+    { id: 'motion', label: 'Screen change', choices: [{ label: 'Fade', patch: { media: { transition: 'fade' } } }, { label: 'Slide', patch: { media: { transition: 'slide' } } }, { label: 'Zoom', patch: { media: { transition: 'zoom' } } }, { label: 'Rise', patch: { media: { transition: 'rise' } } }] },
+  ];
+  function themeOptions(t) { return (t.options || []).concat(COMMON_OPTIONS); }
+  function merge(a, b) {
+    if (b === null) return null;
+    if (typeof b !== 'object' || Array.isArray(b) || typeof a !== 'object' || a === null || Array.isArray(a)) return b;
+    var o = {}; Object.keys(a).forEach(function (k) { o[k] = a[k]; });
+    Object.keys(b).forEach(function (k) { o[k] = merge(a[k], b[k]); });
+    return o;
+  }
+  S.themeChoices = load('themeChoices', {});
+  function tuned(t) {
+    var picks = S.themeChoices[t.folder] || {}, out = t;
+    themeOptions(t).forEach(function (o) { var c = o.choices[picks[o.id]]; if (c) out = merge(out, c.patch || {}); });
+    return out;
+  }
+  function setTheme(t) {
+    // Keep the theme as published (to re-tune later) and what's showing.
+    S.themeBase = t ? { folder: t.folder, name: t.name, colors: t.colors, hero: t.hero, backdrop: t.backdrop, media: t.media, font: t.font, options: t.options } : null;
+    save('themeBase', S.themeBase);
+    var e = t ? tuned(S.themeBase) : null;
+    S.theme = e ? { folder: e.folder, name: e.name, colors: e.colors, hero: e.hero, backdrop: e.backdrop, media: e.media, font: e.font } : null;
+    save('theme', S.theme); applyTheme(S.theme);
+  }
 
   // ---- Watched ticks: finished here, or on Stremio / another Nexus (Stremio's watched bitfield) ----
   function isWatched(id) { return !!S.watched[id]; }
@@ -958,6 +995,33 @@
         .forEach(function (t) { themeBtn(t, t.name + (t.author && t.author !== 'Nexus' ? ' · ' + t.author : '')); });
     },
       function () { tg.appendChild(el('p', '', 'Couldn\'t load community themes.')); });
+
+    // Tune the theme in use: its own variants, then colour, layout, cards, font and more.
+    var base = load('themeBase', null);
+    if (S.theme && base && base.folder === S.theme.folder) {
+      var cp = el('div', 'panel'); inner.appendChild(cp);
+      cp.innerHTML = '<h3>Customise ' + esc(base.name) + '</h3><p>Anything you don\'t pick stays as the theme made it.</p>';
+      var picks = S.themeChoices[base.folder] || {};
+      themeOptions(base).forEach(function (o) {
+        var line = el('div', 'optrow'); line.appendChild(el('div', 'ol', esc(o.label)));
+        var chips = el('div', 'seasons');
+        [{ label: 'Theme\'s own', def: true }].concat(o.choices).forEach(function (c, i) {
+          var idx = c.def ? undefined : i - 1, on = picks[o.id] === idx;
+          var ch = el('div', 'chip' + (on ? ' on' : ''), (c.swatch ? '<i class="sw" style="background:' + c.swatch + '"></i>' : '') + esc(c.label));
+          ch.setAttribute('data-f', ''); ch.id = 'opt-' + o.id + '-' + i;
+          ch.onclick = function () {
+            var all = S.themeChoices[base.folder] = S.themeChoices[base.folder] || {};
+            if (idx === undefined) delete all[o.id]; else all[o.id] = idx;
+            save('themeChoices', S.themeChoices);
+            setTheme(base);
+            var id = ch.id; render(); setTimeout(function () { var e2 = $('#' + id); if (e2) setFocus(e2); }, 60);
+          };
+          chips.appendChild(ch);
+        });
+        line.appendChild(chips); cp.appendChild(line);
+      });
+      cp.appendChild(button('Reset to how the theme comes', false, function () { delete S.themeChoices[base.folder]; save('themeChoices', S.themeChoices); setTheme(base); render(); }));
+    }
 
     // Pair a phone: control this TV from Nexus on your phone (play, pause, seek, send shows/movies).
     var pp = el('div', 'panel'); inner.appendChild(pp);
