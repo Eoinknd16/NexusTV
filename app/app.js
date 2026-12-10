@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.3.9';
+  var VERSION = window.NX_CODE_VERSION || '0.3.10';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -349,7 +349,8 @@
     var track = e.parentNode && e.parentNode.classList && e.parentNode.classList.contains('track') ? e.parentNode : null;
     if (track) {
       var view = track.parentNode.clientWidth - 160;
-      var maxX = Math.max(0, track.scrollWidth - view);
+      if (!track._sw) track._sw = track.scrollWidth;
+      var maxX = Math.max(0, track._sw - view);
       var x = Math.min(maxX, Math.max(0, e.offsetLeft - 150));
       if (track._x !== x) { track._x = x; track.style.transform = 'translate3d(' + (-x) + 'px,0,0)'; }
     }
@@ -530,18 +531,41 @@
     if (!on) { PEEK.id = null; return; }
     var m = e._m;
     if (PEEK.id === m.id) return;
-    // A moment's wait so flicking along a row doesn't flash every title.
-    PEEK.t = setTimeout(function () { showPeek(m); }, 140);
+    // Nothing happens while you flick along a row; the picture and name come once you pause on a
+    // title, and the full details (description, runtime, cast) a second later.
+    PEEK.t = setTimeout(function () {
+      showPeek(m);
+      PEEK.t = setTimeout(function () { peekDetails(m); }, 900);
+    }, 320);
+  }
+  var PEEK_META = {};
+  function peekDetails(m) {
+    if (PEEK.id !== m.id) return;
+    var have = PEEK_META[m.type + ':' + m.id];
+    (have ? Promise.resolve(have) : meta(m.type, m.id)).then(function (full) {
+      PEEK_META[m.type + ':' + m.id] = full;
+      if (PEEK.id !== m.id) return;
+      var p = $('#peek');
+      var bits = [full.releaseInfo || full.year || m.year, full.imdbRating ? '★ ' + full.imdbRating : '', full.runtime, (full.genres || full.genre || []).slice(0, 3).join(' · ')].filter(Boolean);
+      $('.pmeta', p).innerHTML = bits.map(esc).join('<span>•</span>');
+      var d = $('.pdesc', p) || p.appendChild(el('div', 'pdesc', ''));
+      d.textContent = full.description || '';
+      var cast = (full.cast || []).slice(0, 4).join(', ');
+      var c2 = $('.pcast', p) || p.appendChild(el('div', 'pcast', ''));
+      c2.textContent = cast ? 'Starring ' + cast : '';
+      p.classList.add('full');
+    }, function () {});
   }
   function showPeek(m) {
     PEEK.id = m.id;
     var p = $('#peek'), bg = $('#peekbg');
     var a = $('.pa', bg), b = $('.pb', bg), front = a.classList.contains('on') ? b : a, back = front === a ? b : a;
-    front.style.backgroundImage = 'url("' + artOf(m).replace('/background/large/', '/background/medium/') + '")'; front.classList.add('on'); back.classList.remove('on');
+    front.style.backgroundImage = 'linear-gradient(90deg,var(--bg) 0%,rgba(0,0,0,0) 45%),linear-gradient(0deg,var(--bg) 0%,rgba(0,0,0,0) 55%),url("' + artOf(m).replace('/background/large/', '/background/medium/') + '")'; front.classList.add('on'); back.classList.remove('on');
     var logo = /^tt/.test(m.id) ? 'https://images.metahub.space/logo/medium/' + m.id + '/img' : null;
     var bits = [m.releaseInfo || m.year, m.imdbRating ? '★ ' + m.imdbRating : '', m.runtime, (m.genres || m.genre || []).slice(0, 3).join(' · ')].filter(Boolean);
     p.innerHTML = (logo ? '<img class="plogo" src="' + esc(logo) + '">' : '') + '<div class="ptitle"' + (logo ? ' style="display:none"' : '') + '>' + esc(m.name) + '</div>' +
       '<div class="pmeta">' + bits.map(esc).join('<span>•</span>') + '</div>' + (m.description ? '<div class="pdesc">' + esc(m.description) + '</div>' : '');
+    p.classList.toggle('full', !!m.description);
     var img = $('.plogo', p);
     if (img) img.onerror = function () { img.remove(); $('.ptitle', p).style.display = ''; };
     p.classList.remove('in'); void p.offsetWidth; p.classList.add('in');

@@ -201,8 +201,8 @@ body.ly-hero header{position:relative;z-index:3;background:linear-gradient(180de
 #peekbg{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:0;transition:opacity .5s ease}
 body.peeking #peekbg{opacity:1}
 #peekbg>div{position:absolute;right:0;top:0;width:1300px;height:740px;background:center top/cover no-repeat;opacity:0;transition:opacity .7s ease}
-#peekbg>div.on{opacity:.55}
-#peekbg:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--bg) 30%,rgba(0,0,0,0) 75%),linear-gradient(0deg,var(--bg) 35%,rgba(0,0,0,0) 75%)}
+#peekbg>div.on{opacity:.6}
+
 #peek{position:fixed;right:80px;top:130px;width:880px;z-index:2;pointer-events:none;opacity:0;transform:translate3d(0,10px,0);transition:opacity .35s ease,transform .35s var(--ease)}
 body.peeking #peek{opacity:1;transform:none}
 #peek.in{animation:peekIn .4s var(--ease)}
@@ -220,3 +220,9 @@ body.peeking .hero{visibility:hidden}
 #peekbg>div,#peek{will-change:opacity}
 #peek{contain:layout paint}
 body.fx-glow .card:after{box-shadow:0 0 22px 2px var(--cyan)}
+
+#peek .pdesc{opacity:0;transition:opacity .4s ease}
+#peek.full .pdesc{opacity:1}
+#peek .pcast{font-size:20px;color:var(--muted);margin-top:12px;opacity:.8}
+/* While browsing rows the starfield isn't visible anyway: stop drawing it (one less full-screen layer) */
+body.peeking #stars{visibility:hidden}
