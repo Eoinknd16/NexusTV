@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.3.11';
+  var VERSION = window.NX_CODE_VERSION || '0.4.0';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -190,7 +190,7 @@
     ['--bg', '--panel', '--line', '--text', '--muted', '--cyan', '--mag'].forEach(function (k) { r.removeProperty(k); });
     document.body.style.backgroundImage = '';
     var stars = $('#stars'); if (stars) stars.style.opacity = '';
-    document.body.className = document.body.className.replace(/\b(ps|fx|rt|tr|hd|ly)-\S+|\bno-titles\b/g, '').trim();
+    document.body.className = document.body.className.replace(/\b(ps|fx|rt|tr|hd|ly|shell)-\S+|\bno-titles\b/g, '').trim();
     r.removeProperty('--pr');
     if (!t) return;
     // Movies & shows layout from media themes.
@@ -205,6 +205,7 @@
     if (md.transition) document.body.classList.add('tr-' + md.transition);
     if (md.header) document.body.classList.add('hd-' + md.header);
     if (md.layout === 'hero') document.body.classList.add('ly-hero');
+    if (md.shell) document.body.classList.add('shell-' + md.shell);
     // The theme's typeface, from Google Fonts (falls back to the TV's own font if it can't load).
     var fl = $('#themeFont'); if (fl) fl.remove();
     document.body.style.fontFamily = '';
@@ -539,8 +540,8 @@
   // ---- Cards & rows -----------------------------------------------------------------------------
   function card(m, opts, idx) {
     opts = opts || {};
-    var land = !opts.wide && (S.theme && S.theme.media || {}).cards === 'landscape';
-    var c = el('div', 'card' + (opts.wide ? ' wide' : '') + (land ? ' land' : ''));
+    var land = !opts.wide && (opts.landHere || opts.big || (S.theme && S.theme.media || {}).cards === 'landscape');
+    var c = el('div', 'card' + (opts.wide ? ' wide' : '') + (land ? ' land' : '') + (opts.big ? ' big' : '') + (opts.rank ? ' ranked' : '') + (opts.slot ? ' prog s' + opts.span : ''));
     c.id = (opts.row || 'c') + '_' + (idx || 0);
     c.setAttribute('data-f', ''); c.dataset.row = opts.row || '1';
     var img = opts.wide ? (m.background || m.poster) : land ? artOf(m) : m.poster;
@@ -548,6 +549,8 @@
     if (img) { var im = new Image(); im.loading = 'lazy'; im.decoding = 'async'; im.alt = ''; im.onload = function () { im.className = 'in'; }; im.src = img; im.onerror = function () { im.remove(); p.textContent = m.name; }; p.appendChild(im); }
     if (isWatched(m.id)) p.appendChild(el('div', 'tick', '✓'));
     if (land) p.appendChild(el('div', 'ltitle', esc(opts.label || m.name)));
+    if (opts.rank) c.appendChild(el('div', 'rank', String(opts.rank)));
+    if (opts.slot) p.appendChild(el('div', 'ptime', (opts.slot.getHours() < 10 ? '0' : '') + opts.slot.getHours() + ':' + (opts.slot.getMinutes() < 10 ? '0' : '') + opts.slot.getMinutes()));
     c.appendChild(p);
     c.appendChild(el('div', 'name', esc(opts.label || m.name)));
     if (opts.progress != null) { var b = el('div', 'bar'); b.innerHTML = '<i style="width:' + Math.round(opts.progress * 100) + '%"></i>'; c.appendChild(b); }
@@ -561,7 +564,8 @@
   if (!$('#peekbg')) { var pbg = document.createElement('div'); pbg.id = 'peekbg'; pbg.innerHTML = '<div class="pa"></div><div class="pb"></div>'; document.body.insertBefore(pbg, $('#app')); }
   if (!$('#peek')) { var pk = document.createElement('div'); pk.id = 'peek'; document.body.insertBefore(pk, $('#app').nextSibling); }
   function peekFor(e) {
-    var on = e && e.classList.contains('card') && e._m && stack.length === 1 && stack[0].view === 'home' && !$('#modal:not(.hidden)');
+    var sh = (S.theme && S.theme.media || {}).shell;
+    var on = e && e.classList.contains('card') && e._m && stack.length === 1 && stack[0].view === 'home' && !$('#modal:not(.hidden)') && sh !== 'rail' && sh !== 'coverflow';
     // Only touch the page's class when it changes (each change restyles the whole page).
     if (!!on !== PEEK.shown) { PEEK.shown = !!on; document.body.classList.toggle('peeking', !!on); }
     clearTimeout(PEEK.t);
@@ -608,6 +612,98 @@
     p.classList.remove('in'); void p.offsetWidth; p.classList.add('in');
   }
 
+  // ---- Shells: whole different ways to browse movies & TV, chosen by the theme ------------------
+  function guideStart() { var d = new Date(); d.setMinutes(d.getMinutes() < 30 ? 0 : 30, 0, 0); return d; }
+  function guideTimes() {
+    var t = el('div', 'gtimes'), d = guideStart(), h = '';
+    for (var i = 0; i < 10; i++) { h += '<span>' + (i === 0 ? 'Now · ' : '') + (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes() + '</span>'; d = new Date(d.getTime() + 30 * 60000); }
+    t.innerHTML = h; return t;
+  }
+  var SHELLS = {
+    // A menu rail down the left with every row; the one you're on fills a big poster wall.
+    rail: function (v, sc, inner, defs) {
+      sc.remove();
+      var wrap = el('div', 'railwrap'); v.appendChild(wrap);
+      var rail = el('div', 'list rail'), rin = el('div', 'list-inner'); rail.appendChild(rin); wrap.appendChild(rail);
+      var main = el('div', 'scroller railmain'), min = el('div'); main.appendChild(min); wrap.appendChild(main);
+      var head = el('div', 'railhead', ''); min.appendChild(head);
+      var wall = el('div', 'wall'); min.appendChild(wall);
+      var cur = -1, t = 0, cache = {};
+      function show(i) {
+        if (i === cur) return; cur = i;
+        head.innerHTML = '<div class="rk">' + String(i + 1).padStart(2, '0') + '</div><div class="rn">' + esc(defs[i].title) + '</div>';
+        wall.innerHTML = '<div class="loading">Loading…</div>';
+        min._y = 0; min.style.transform = 'translate3d(0,0,0)';
+        (cache[i] ? Promise.resolve(cache[i]) : Promise.resolve().then(defs[i].load)).then(function (items) {
+          cache[i] = items; if (cur !== i) return;
+          wall.innerHTML = ''; var frag = document.createDocumentFragment();
+          (items || []).slice(0, 40).forEach(function (m, j) { frag.appendChild(card(m.meta || m, Object.assign({ row: 'wall' }, m.opts || {}), j)); });
+          wall.appendChild(frag); wall.classList.remove('in'); void wall.offsetWidth; wall.classList.add('in');
+        }).catch(function () { wall.innerHTML = '<div class="empty">Couldn\'t load this row.</div>'; });
+      }
+      defs.forEach(function (d, i) {
+        var it = el('div', 'ritem', '<span>' + String(i + 1).padStart(2, '0') + '</span>' + esc(d.title));
+        it.setAttribute('data-f', ''); it.id = 'rail-' + i;
+        // Rest on an entry and its wall loads; flick past and nothing does.
+        it.onfocusin2 = function () { clearTimeout(t); t = setTimeout(function () { show(i); }, 220); Array.prototype.forEach.call(rin.children, function (x) { x.classList.toggle('sel', x === it); }); };
+        it.onclick = function () { show(i); var f = $('.wall .card'); if (f) setFocus(f); };
+        rin.appendChild(it);
+      });
+      if (defs.length) { show(0); setTimeout(function () { if (!F.cur || F.cur.classList.contains('tab')) setFocus($('#rail-0')); }, 40); }
+    },
+    // One row at a time as a 3D cover-flow; up/down flips between rows. The picture fills the screen.
+    coverflow: function (v, sc, inner, defs) {
+      sc.remove();
+      var cf = el('div', 'cf'); v.appendChild(cf);
+      cf.innerHTML = '<div class="cfbg a"></div><div class="cfbg b"></div><div class="cfshade"></div><div class="cfinfo"><div class="cft"></div><div class="cfm"></div><div class="cfd"></div></div><div class="cfrow"><span class="cfn"></span><span class="cfx"></span></div>';
+      var stage = el('div', 'cfstage'); stage.setAttribute('data-f', ''); stage.id = 'cf-stage'; cf.appendChild(stage);
+      var r = 0, i = 0, items = [], cache = {}, tt = 0;
+      function paint() {
+        var kids = stage.children;
+        for (var k = 0; k < kids.length; k++) {
+          var d = k - i, a = Math.abs(d);
+          var el2 = kids[k];
+          if (a > 5) { el2.style.visibility = 'hidden'; continue; }
+          el2.style.visibility = '';
+          el2.style.transform = 'translate3d(' + (d === 0 ? 0 : (d < 0 ? -1 : 1) * (190 + a * 130)) + 'px,0,' + (d === 0 ? 160 : -a * 60) + 'px) rotateY(' + (d === 0 ? 0 : d < 0 ? 52 : -52) + 'deg)';
+          el2.style.zIndex = String(100 - a);
+          el2.classList.toggle('c', d === 0);
+        }
+        var m = items[i]; if (!m) return;
+        m = m.meta || m;
+        clearTimeout(tt);
+        tt = setTimeout(function () {
+          var a1 = $('.cfbg.a', cf), b1 = $('.cfbg.b', cf), front = a1.classList.contains('on') ? b1 : a1;
+          front.style.backgroundImage = 'url("' + artOf(m) + '")'; front.classList.add('on'); (front === a1 ? b1 : a1).classList.remove('on');
+          $('.cft', cf).textContent = m.name;
+          $('.cfm', cf).textContent = [m.releaseInfo || m.year, m.imdbRating ? '★ ' + m.imdbRating : '', (m.genres || []).slice(0, 3).join(' · ')].filter(Boolean).join('   •   ');
+          $('.cfd', cf).textContent = m.description || '';
+          if (!m.description) { var key = m.type + ':' + m.id; (PEEK_META[key] ? Promise.resolve(PEEK_META[key]) : meta(m.type, m.id)).then(function (f) { PEEK_META[key] = f; if ((items[i] && (items[i].meta || items[i]).id) === m.id) $('.cfd', cf).textContent = f.description || ''; }, function () {}); }
+        }, 260);
+      }
+      function load(nr) {
+        r = nr; i = 0;
+        $('.cfn', cf).textContent = defs[r].title; $('.cfx', cf).textContent = (r + 1) + ' / ' + defs.length + '   ▲ ▼ rows';
+        cf.classList.remove('flip'); void cf.offsetWidth; cf.classList.add('flip');
+        (cache[r] ? Promise.resolve(cache[r]) : Promise.resolve().then(defs[r].load)).then(function (list) {
+          cache[r] = list || []; if (r !== nr) return;
+          items = cache[r].slice(0, 30);
+          stage.innerHTML = items.map(function (m) { m = m.meta || m; return '<div class="cov"><img src="' + esc(m.poster || '') + '" decoding="async"></div>'; }).join('');
+          paint();
+        });
+      }
+      stage._keys = function (k) {
+        if (k === 37) { if (i > 0) { i--; paint(); } return true; }
+        if (k === 39) { if (i < items.length - 1) { i++; paint(); } return true; }
+        if (k === 40) { if (r < defs.length - 1) load(r + 1); return true; }
+        if (k === 38) { if (r > 0) { load(r - 1); return true; } return false; }
+        if (k === 13) { var m = items[i] && (items[i].meta || items[i]); if (m) go('detail', { type: m.type, id: m.id, name: m.name, poster: m.poster }); return true; }
+        return false;
+      };
+      if (defs.length) { load(0); setTimeout(function () { if (!F.cur || F.cur.classList.contains('tab')) setFocus(stage); }, 40); }
+    },
+  };
+
   // ---- Featured banner --------------------------------------------------------------------------
   var HERO = { el: null, items: null, i: 0, t: 0 };
   function artOf(m) { return m.background || (/^tt/.test(m.id) ? 'https://images.metahub.space/background/large/' + m.id + '/img' : m.poster); }
@@ -645,8 +741,9 @@
     entries.forEach(function (en) { if (en.isIntersecting && en.target._load) { var f = en.target._load; en.target._load = null; rowObserver.unobserve(en.target); f(); } });
   }, { rootMargin: '900px 0px' }) : null;
   function row(parent, title, loader, opts) {
-    var r = el('section', 'row');
-    r.innerHTML = '<h2>' + esc(title) + '</h2>';
+    var variant = opts && opts.variant || '';
+    var r = el('section', 'row' + (variant ? ' v-' + variant : ''));
+    r.innerHTML = variant === 'guide' ? '<h2><b>' + opts.ch + '</b>' + esc(title) + '</h2>' : '<h2>' + (variant === 'top10' ? 'Top 10 · ' : '') + esc(title) + '</h2>';
     var strip = el('div', 'strip'); r.appendChild(strip);
     var track = el('div', 'track'); strip.appendChild(track);
     track.innerHTML = '<div class="loading">Loading…</div>';
@@ -659,7 +756,16 @@
       if (!items || !items.length) { r.remove(); return; }
       var rid = 'r_' + title.replace(/[^a-z0-9]/gi, '');
       var frag = document.createDocumentFragment();
-      items.slice(0, 30).forEach(function (m, i) { frag.appendChild(card(m.meta || m, Object.assign({ row: rid }, opts, m.opts || {}), i)); });
+      var list = variant === 'top10' ? items.slice(0, 10) : items.slice(0, 30);
+      var slot = guideStart();
+      list.forEach(function (m, i) {
+        var extra = { row: rid };
+        if (variant === 'top10') extra.rank = i + 1;
+        if (variant === 'feature' && i === 0) extra.big = true;
+        if (variant === 'land' || variant === 'guide') extra.landHere = true;
+        if (variant === 'guide') { extra.slot = slot; extra.span = [2, 1, 3, 2, 1, 2][i % 6]; slot = new Date(slot.getTime() + extra.span * 30 * 60000); }
+        frag.appendChild(card(m.meta || m, Object.assign({}, opts, extra, m.opts || {}), i));
+      });
       track.appendChild(frag);
       if (HERO.el && !HERO.items && document.body.contains(HERO.el)) fillHero(items.slice(0, 6).map(function (m) { return m.meta || m; }));
       var want = pendingFocus && document.getElementById(pendingFocus);
@@ -754,18 +860,32 @@
       return;
     }
     var type = S.tab;
+    var shell = (S.theme && S.theme.media || {}).shell;
+    if (shell && SHELLS[shell] && S.tab !== 'library') {
+      var defs = rowsFor(type).filter(function (d) { return d.on; }).map(function (d) {
+        if (d.key !== 'continue') return { title: d.title, load: d.load };
+        var cont = continueItems().filter(function (c) { return c.meta.type === type; });
+        return cont.length ? { title: d.title, load: function () { return cont; }, cont: true } : null;
+      }).filter(Boolean);
+      SHELLS[shell](v, sc, inner, defs);
+      return;
+    }
     if (!S.addons.some(function (a) { return a.resources.indexOf('stream') >= 0; })) {
       inner.appendChild(el('div', 'empty', 'Browse all you like, but nothing plays until you have a stream addon. Go to <b>Settings</b> and log in to Stremio (your addons come across), or add an addon URL.'));
     }
     // Featured banner (themes with layout "hero"): fills from the first row that loads.
     if ((S.theme && S.theme.media || {}).layout === 'hero') { var hero = el('section', 'hero'); inner.appendChild(hero); HERO.el = hero; HERO.items = null; }
-    else HERO.el = null;
+    else { HERO.el = null; inner.appendChild(el('div', 'peekspace')); } // room for the info panel above the first row
+    var mag = (S.theme && S.theme.media || {}).shell === 'magazine', guide = (S.theme && S.theme.media || {}).shell === 'guide', n = 0;
     rowsFor(type).filter(function (d) { return d.on; }).forEach(function (d) {
+      // Magazine: every row gets a different page layout. Guide: rows become channels.
+      var o = mag ? { variant: d.key === 'continue' ? 'plain' : ['feature', 'top10', 'land', 'plain'][n++ % 4] } : guide ? { variant: 'guide', ch: 101 + n++ } : undefined;
       if (d.key === 'continue') {
         var cont = continueItems().filter(function (c) { return c.meta.type === type; });
-        if (cont.length) row(inner, d.title, function () { return cont; });
-      } else row(inner, d.title, d.load);
+        if (cont.length) row(inner, d.title, function () { return cont; }, o);
+      } else row(inner, d.title, d.load, o);
     });
+    if (guide) inner.insertBefore(guideTimes(), $('.peekspace', inner) ? $('.peekspace', inner).nextSibling : inner.firstChild);
   };
 
   VIEWS.detail = function (v, p, seq) {
@@ -1435,6 +1555,7 @@
     if (inInput) return; // let the TV keyboard work
     if (P.on && $('#modal').classList.contains('hidden')) { if (playerKey(k)) e.preventDefault(); return; }
     var dirs = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
+    if (F.cur && F.cur._keys && F.cur._keys(k)) { e.preventDefault(); return; }
     if (dirs[k]) {
       e.preventDefault();
       if (KEYQ.auto) { KEYQ.auto = false; Array.prototype.forEach.call(document.querySelectorAll('[data-auto]'), function (x) { delete x.dataset.auto; }); }
