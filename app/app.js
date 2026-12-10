@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.4.2';
+  var VERSION = window.NX_CODE_VERSION || '0.5.0';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -506,6 +506,7 @@
   var renderSeq = 0, pendingFocus = null;
   function render(restore) {
     var top = stack[stack.length - 1];
+    if (!(top.view === 'home' && S.tab === 'live')) stopLive();
     var v = $('#view'); v.innerHTML = ''; F.cur = null; F.scope = null;
     renderTabs(top.view === 'home');
     var seq = ++renderSeq;
@@ -522,7 +523,7 @@
     }, 30);
   }
   function renderTabs(show) {
-    var TABS = browseTypes().map(function (t) { return [t, typeLabel(t)]; }).concat([['library', 'Library'], ['search', 'Search'], ['settings', 'Settings']]);
+    var TABS = browseTypes().map(function (t) { return [t, typeLabel(t)]; }).concat([['library', 'Library']], S.iptv && S.iptv.on ? [['live', 'Live TV']] : [], [['search', 'Search'], ['settings', 'Settings']]);
     var n = $('#tabs'); n.innerHTML = '';
     var top = stack[stack.length - 1];
     var cur = top.view === 'home' ? S.tab : top.view;
@@ -921,6 +922,7 @@
   function saveRows(type, list) { S.rows[type] = list.map(function (d) { return { key: d.key, on: d.on }; }); save('rows', S.rows); }
 
   VIEWS.home = function (v) {
+    if (S.tab === 'live') { if (!S.iptv.on) { S.tab = 'movie'; save('tab', 'movie'); } else return liveView(v); }
     var sc = el('div', 'scroller'); var inner = el('div'); sc.appendChild(inner); v.appendChild(sc);
     if (S.tab === 'library') {
       var lib = S.library.filter(function (l) { return l.inLibrary; }).sort(function (a, b) { return b.at - a.at; });
@@ -1141,6 +1143,7 @@
       }));
     }
 
+    iptvSettings(inner);
     var ad = el('div', 'panel'); inner.appendChild(ad);
     ad.innerHTML = '<h3>Addons</h3><p>Add an addon by its URL (the …/manifest.json link), or log in above to bring yours across.</p>';
     var url = el('input'); url.type = 'url'; url.placeholder = 'https://…/manifest.json'; url.setAttribute('data-f', '');
@@ -1288,10 +1291,327 @@
     if (modalPrevFocus && document.body.contains(modalPrevFocus)) setFocus(modalPrevFocus); else setFocus(focusables()[0]);
   }
 
+  // ---- Live TV (IPTV) ----------------------------------------------------------------------------
+  // Optional: your own M3U links become a Live TV tab with a TV-box guide. The guide plays the channel
+  // you're on in a little preview window; OK takes it full screen, BACK drops back to the guide.
+  S.iptv = load('iptv', { on: false, lists: [], favs: [] });
+  var L = { chans: [], guide: {}, loading: false, err: '', at: 0, row: 0, t: 0, win: 0, group: null, cur: null, mini: false, full: false, digits: '', pv: 0, bt: 0 };
+  var LPX = 1380 / 120;          // guide scale: two hours across
+  var LROWS = 6;
+  function saveIptv() { save('iptv', S.iptv); }
+  function hhmm(t) { var d = new Date(t); return (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(); }
+  function xdec(s) { return String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&amp;/g, '&').trim(); }
+  function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function parseM3u(list, text, start) {
+    var out = [], epg = [], info = null, grp = null, i = 0, attr = /([\w-]+)="([^"]*)"/g, m;
+    text.split(/\r?\n/).forEach(function (raw) {
+      var line = raw.trim(); if (!line) return;
+      if (line.indexOf('#EXTM3U') === 0) { while ((m = attr.exec(line))) if (/^(url-tvg|x-tvg-url|tvg-url)$/.test(m[1])) epg = epg.concat(m[2].split(',').map(function (x) { return x.trim(); }).filter(Boolean)); return; }
+      if (line.indexOf('#EXTINF') === 0) { info = line; return; }
+      if (line.indexOf('#EXTGRP:') === 0) { grp = line.slice(8).trim(); return; }
+      if (line.charAt(0) === '#') return;
+      var a = {}, inf = info || ''; attr.lastIndex = 0;
+      while ((m = attr.exec(inf))) a[m[1].toLowerCase()] = m[2];
+      var q = inf.lastIndexOf('",'), name = (q >= 0 ? inf.slice(q + 2) : inf.slice(inf.indexOf(',') + 1)).trim() || a['tvg-name'] || 'Channel ' + (i + 1);
+      out.push({ key: list.id + '|' + i, num: +a['tvg-chno'] || start + out.length + 1, name: name, logo: a['tvg-logo'] || '', group: a['group-title'] || grp || 'Other', url: line, tvg: a['tvg-id'] || a['tvg-name'] || name });
+      i++; info = null; grp = null;
+    });
+    return { chans: out, epg: epg };
+  }
+  function fetchText(url) {
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.arrayBuffer();
+    }).then(function (b) {
+      var u = new Uint8Array(b);
+      if (u[0] === 0x1f && u[1] === 0x8b) {
+        if (typeof DecompressionStream === 'undefined') throw new Error('this TV can\'t unzip .gz guides; use a plain .xml link');
+        return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+      }
+      return new TextDecoder('utf-8').decode(u);
+    });
+  }
+  function xmltvTime(s) {
+    var m = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)?\s*([+-]\d{4})?/.exec(String(s).trim()); if (!m) return 0;
+    var t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+    if (m[7]) { var sg = m[7].charAt(0) === '-' ? -1 : 1; t -= sg * (+m[7].slice(1, 3) * 60 + +m[7].slice(3, 5)) * 60000; }
+    return t;
+  }
+  // Big guides are scanned a slice at a time so the TV stays responsive.
+  function parseXmltv(text, chans, done) {
+    var by = {}; chans.forEach(function (c) { (by[c.tvg.toLowerCase()] = by[c.tvg.toLowerCase()] || []).push(c); var n = norm(c.name); (by[n] = by[n] || []).push(c); });
+    var ids = {}, out = {}, from = Date.now() - 3 * 3600000, to = Date.now() + 26 * 3600000;
+    var reC = /<channel\s+id="([^"]*)"[^>]*>([\s\S]*?)<\/channel>/g, m;
+    while ((m = reC.exec(text))) {
+      var hit = by[m[1].toLowerCase()], dn = /<display-name[^>]*>([^<]*)</g, d;
+      while (!hit && (d = dn.exec(m[2]))) hit = by[norm(xdec(d[1]))] || by[xdec(d[1]).toLowerCase()];
+      if (hit) ids[m[1]] = hit;
+    }
+    var reP = /<programme\s([^>]*)>([\s\S]*?)<\/programme>/g;
+    (function slice() {
+      var n = 0;
+      while (n++ < 1500 && (m = reP.exec(text))) {
+        var at = m[1], ch = (/channel="([^"]*)"/.exec(at) || [])[1] || '';
+        var ours = ids[ch] || by[ch.toLowerCase()]; if (!ours) continue;
+        var s = xmltvTime((/start="([^"]*)"/.exec(at) || [])[1] || ''), e = xmltvTime((/stop="([^"]*)"/.exec(at) || [])[1] || '') || s + 1800000;
+        if (!s || s > to || e < from) continue;
+        var p = { s: s, e: e, title: xdec((/<title[^>]*>([\s\S]*?)<\/title>/.exec(m[2]) || [])[1]), desc: xdec((/<desc[^>]*>([\s\S]*?)<\/desc>/.exec(m[2]) || [])[1]), cat: xdec((/<category[^>]*>([\s\S]*?)<\/category>/.exec(m[2]) || [])[1]) };
+        ours.forEach(function (c) { (out[c.key] = out[c.key] || []).push(p); });
+      }
+      if (m) return setTimeout(slice, 0);
+      Object.keys(out).forEach(function (k) { out[k].sort(function (a, b) { return a.s - b.s; }); });
+      done(out);
+    })();
+  }
+  function liveLoad(force) {
+    if (L.loading || (!force && L.at && Date.now() - L.at < 3 * 3600000 && L.chans.length)) return;
+    var lists = S.iptv.lists.slice(); if (!lists.length) { L.chans = []; L.guide = {}; return; }
+    L.loading = true; L.err = ''; liveRefresh();
+    var chans = [], guideJobs = [];
+    lists.reduce(function (pr, l) {
+      return pr.then(function () {
+        return fetchText(l.url).then(function (t) {
+          var r = parseM3u(l, t, chans.length); chans = chans.concat(r.chans);
+          var g = l.epg ? [l.epg] : r.epg; if (g.length) guideJobs.push({ urls: g, chans: r.chans, name: l.name });
+        }).catch(function (e) { L.err = l.name + ': ' + e.message; report('iptv', 'Playlist ' + l.name + ' failed: ' + e.message); });
+      });
+    }, Promise.resolve()).then(function () {
+      L.chans = chans; L.at = Date.now(); liveRefresh();
+      var guide = {};
+      return guideJobs.reduce(function (pr, j) {
+        return pr.then(function () {
+          return j.urls.reduce(function (p2, u) { return p2.catch(function () { return fetchText(u); }); }, Promise.reject())
+            .then(function (t) { return new Promise(function (res) { parseXmltv(t, j.chans, function (g) { Object.keys(g).forEach(function (k) { guide[k] = g[k]; }); res(); }); }); })
+            .catch(function (e) { L.err = j.name + ' guide: ' + e.message; });
+        });
+      }, Promise.resolve()).then(function () { L.guide = guide; });
+    }).then(function () { L.loading = false; liveRefresh(); });
+  }
+  function nowNext(c, at) {
+    var g = L.guide[c.key] || [], t = at || Date.now();
+    for (var i = 0; i < g.length; i++) if (t >= g[i].s && t < g[i].e) return [g[i], g[i + 1]];
+    for (i = 0; i < g.length; i++) if (g[i].s > t) return [null, g[i]];
+    return [null, null];
+  }
+  function liveShown() {
+    var g = L.group || (S.iptv.favs.length ? 'fav' : 'all');
+    if (g === 'fav') return L.chans.filter(function (c) { return S.iptv.favs.indexOf(c.key) >= 0; });
+    if (g === 'all') return L.chans;
+    return L.chans.filter(function (c) { return c.group === g; });
+  }
+  function liveRefresh() { var t = stack[stack.length - 1]; if (t && t.view === 'home' && S.tab === 'live' && !L.full) { var f = F.cur && !F.cur.dataset.auto && F.cur.id; render(); if (f && document.getElementById(f)) setFocus(document.getElementById(f)); } }
+
+  // The preview window and full screen share the one video player.
+  function livePlay(c, mode) {
+    if (!c) return;
+    if (P.on) { video.pause(); P.on = false; clearInterval(P.saveTimer); }
+    var pl = $('#player');
+    if (!L.cur || L.cur.key !== c.key) {
+      L.cur = c; S.iptv.last = c.key; saveIptv();
+      $('#playerMsg').classList.add('hidden'); $('#spinner').classList.remove('hidden');
+      Array.prototype.slice.call(video.querySelectorAll('track')).forEach(function (t) { t.remove(); });
+      video.src = c.url; video.play().catch(function () {});
+      slog('Live: ' + c.name);
+    }
+    pl.classList.remove('hidden'); pl.classList.add('live');
+    L.mini = mode === 'mini'; L.full = mode === 'full';
+    pl.classList.toggle('mini', L.mini);
+    var pm = $('#playerMsg'); if (!pm.classList.contains('hidden')) pm.innerHTML = L.mini ? 'Channel not available' : 'This channel isn\'t working right now.<br>▲ ▼ to change channel · BACK for the guide';
+    if (L.mini) {
+      var box = $('#lv-prev');
+      if (box) { var r = box.getBoundingClientRect(); pl.style.left = r.left + 'px'; pl.style.top = r.top + 'px'; pl.style.width = r.width + 'px'; pl.style.height = r.height + 'px'; }
+    } else { pl.style.left = pl.style.top = pl.style.width = pl.style.height = ''; F.scope = pl; if (F.cur) F.cur.classList.remove('focus'); liveBanner(); }
+  }
+  function liveFull() { var c = liveShown()[L.row]; if (c) livePlay(c, 'full'); }
+  function liveMini() {
+    L.full = false; F.scope = null;
+    var sh = liveShown(), i = L.cur ? sh.map(function (c) { return c.key; }).indexOf(L.cur.key) : -1; if (i >= 0) L.row = i;
+    render(); var g = $('#lv-grid'); if (g) setFocus(g);
+    if (L.cur) livePlay(L.cur, 'mini');
+  }
+  function stopLive() {
+    if (!L.cur && !L.mini && !L.full) return;
+    clearTimeout(L.pv);
+    var pl = $('#player'); pl.classList.remove('live', 'mini'); pl.style.left = pl.style.top = pl.style.width = pl.style.height = '';
+    if (!P.on) { video.pause(); video.removeAttribute('src'); video.load(); pl.classList.add('hidden'); }
+    L.cur = null; L.mini = L.full = false; F.scope = null;
+  }
+  function liveStep(d) {
+    var sh = liveShown(); if (!sh.length) return;
+    var i = L.cur ? sh.map(function (c) { return c.key; }).indexOf(L.cur.key) : L.row;
+    i = ((i < 0 ? 0 : i) + d + sh.length) % sh.length; L.row = i;
+    livePlay(sh[i], 'full');
+  }
+  function liveBanner() {
+    var pl = $('#player'), b = $('#lv-banner');
+    if (!b) { b = el('div'); b.id = 'lv-banner'; pl.appendChild(b); }
+    var c = L.cur; if (!c) return;
+    var nn = nowNext(c), cur = nn[0], nx = nn[1], fav = S.iptv.favs.indexOf(c.key) >= 0, now = Date.now();
+    b.innerHTML = '<div class="num">' + c.num + '</div><div class="logo">' + (c.logo ? '<img src="' + esc(c.logo) + '">' : esc(c.name.slice(0, 3))) + '</div>' +
+      '<div class="txt"><div class="ch">' + (fav ? '★ ' : '') + esc(c.name) + ' · ' + esc(c.group) + '</div><div class="ti">' + esc(cur ? cur.title : 'Live') + '</div>' +
+      (cur ? '<div class="pr"><span>' + hhmm(cur.s) + '</span><i><b style="width:' + Math.min(100, (now - cur.s) / (cur.e - cur.s) * 100) + '%"></b></i><span>' + hhmm(cur.e) + '</span></div>' : '') +
+      (nx ? '<div class="nx">Next  ' + hhmm(nx.s) + '  ' + esc(nx.title) + '</div>' : '') + '</div><div class="clk">' + hhmm(now) + '<small>▲▼ channels · OK info · BACK guide</small></div>';
+    b.classList.add('on'); clearTimeout(L.bt); L.bt = setTimeout(function () { b.classList.remove('on'); }, 5000);
+  }
+  function liveKey(k) {
+    if (k >= 48 && k <= 57) { liveDigit(k - 48); return true; }
+    switch (k) {
+      case 38: case 427: liveStep(1); return true;
+      case 40: case 428: liveStep(-1); return true;
+      case 13: case 457: case 37: case 39: liveBanner(); return true;
+      case 10190: if (L.prev) { var p = L.chans.filter(function (c) { return c.key === L.prev; })[0]; L.prev = L.cur && L.cur.key; if (p) livePlay(p, 'full'); } return true;
+      case 10252: case 19: case 415: if (video.paused) video.play(); else video.pause(); return true;
+    }
+    return false;
+  }
+  function liveDigit(d) {
+    L.digits = (L.digits + d).slice(-4);
+    var o = $('#lv-digits'); if (!o) { o = el('div'); o.id = 'lv-digits'; document.body.appendChild(o); }
+    o.textContent = L.digits; o.className = 'on';
+    clearTimeout(L.dt); L.dt = setTimeout(function () {
+      var n = +L.digits; L.digits = ''; o.className = '';
+      var sh = liveShown(), i = -1; sh.forEach(function (c, j) { if (c.num === n && i < 0) i = j; });
+      if (i < 0) { sh = L.chans; L.group = 'all'; sh.forEach(function (c, j) { if (c.num === n && i < 0) i = j; }); }
+      if (i < 0) { toast('No channel ' + n); return; }
+      L.prev = L.cur && L.cur.key; L.row = i;
+      if (L.full) livePlay(sh[i], 'full'); else { liveRefresh(); schedulePreview(); }
+    }, 1400);
+  }
+  function schedulePreview() {
+    clearTimeout(L.pv);
+    L.pv = setTimeout(function () { var c = liveShown()[L.row]; var t = stack[stack.length - 1]; if (c && !L.full && t.view === 'home' && S.tab === 'live') livePlay(c, 'mini'); }, 900);
+  }
+
+  function liveView(v) {
+    var lv = el('div', 'lv'); v.appendChild(lv);
+    if (!S.iptv.lists.length) {
+      lv.appendChild(el('div', 'empty', 'No IPTV playlists yet. Add your M3U link in Settings › Live TV, or on your phone in Nexus › Movies & TV › Live TV and press Send to TV.'));
+      var b = button('Open Settings', true, function () { stack = [{ view: 'home', params: {} }]; go('settings'); }); b.style.margin = '20px 80px'; lv.appendChild(b);
+      return;
+    }
+    liveLoad(false);
+    if (!L.chans.length) { lv.appendChild(el('div', 'empty', L.loading ? 'Loading channels…' : (L.err || 'No channels in your playlists.'))); return; }
+    var sh = liveShown(); if (L.row >= sh.length) L.row = Math.max(0, sh.length - 1);
+    var now = Date.now();
+    if (!L.t || L.t < now - 6 * 3600000) L.t = now;
+    var half = 1800000, w0 = Math.floor(now / half) * half;
+    if (!L.win || L.win < w0 - 6 * 3600000) L.win = w0;
+    if (L.t < L.win) L.win = Math.floor(L.t / half) * half;
+    if (L.t >= L.win + 7200000 - 15 * 60000) L.win = Math.floor(L.t / half) * half - half;
+    if (L.win < w0 - 3 * 3600000) L.win = w0 - 3 * 3600000;
+
+    // Top: what's selected, with the live preview on the right.
+    var c = sh[L.row], sel = c && selProg(c);
+    var info = el('div', 'lv-info'); lv.appendChild(info);
+    if (c) {
+      var fav = S.iptv.favs.indexOf(c.key) >= 0;
+      info.innerHTML = '<div class="lv-l"><div class="lv-ch">' + (c.logo ? '<img src="' + esc(c.logo) + '">' : '') + '<span>' + c.num + '  ' + (fav ? '★ ' : '') + esc(c.name) + '</span></div>' +
+        '<div class="lv-ti">' + esc(sel ? sel.title : 'No guide info') + '</div>' +
+        (sel ? '<div class="lv-tm">' + hhmm(sel.s) + ' – ' + hhmm(sel.e) + (sel.cat ? ' · ' + esc(sel.cat) : '') + (sel.s > now ? ' · starts in ' + Math.round((sel.s - now) / 60000) + ' min' : '') + '</div>' +
+          (now >= sel.s && now < sel.e ? '<div class="lv-pg"><b style="width:' + ((now - sel.s) / (sel.e - sel.s) * 100) + '%"></b></div>' : '') + '<div class="lv-ds">' + esc(sel.desc || '') + '</div>' : '') +
+        '<div class="lv-hint">OK watch · ▲▼ channels · ◀▶ guide · ' + 'yellow ★ ' + (fav ? 'unfavourite' : 'favourite') + ' · 0-9 channel number</div></div>' +
+        '<div class="lv-prev" id="lv-prev"><span>' + (L.cur && L.cur.key === c.key ? '' : 'Preview') + '</span></div>';
+    }
+
+    // Groups
+    var gw = el('div', 'lv-groups'); lv.appendChild(gw); var gs = el('div', 'track'); gw.appendChild(gs);
+    var groups = []; if (S.iptv.favs.length) groups.push(['fav', '★ Favourites']); groups.push(['all', 'All']);
+    var seen = {}; L.chans.forEach(function (x) { if (!seen[x.group]) { seen[x.group] = 1; groups.push([x.group, x.group]); } });
+    var curG = L.group || (S.iptv.favs.length ? 'fav' : 'all');
+    groups.slice(0, 40).forEach(function (g, i) {
+      var t = el('div', 'lv-g' + (g[0] === curG ? ' on' : ''), esc(g[1])); t.setAttribute('data-f', ''); t.id = 'lvg-' + i;
+      t.onclick = function () { L.group = g[0]; L.row = 0; render(); var gr = $('#lv-grid'); if (gr) setFocus(gr); schedulePreview(); };
+      gs.appendChild(t);
+    });
+    if (L.loading) gw.appendChild(el('div', 'lv-load', 'Updating…'));
+
+    // Guide grid: a few rows around the selected channel; drawn fresh on each press (cheap).
+    var grid = el('div', 'lv-grid'); grid.id = 'lv-grid'; grid.setAttribute('data-f', ''); lv.appendChild(grid);
+    var times = '<div class="lv-times"><div class="lv-date">' + new Date(L.win).toDateString().slice(0, 10) + '</div><div class="lv-tl">';
+    for (var i = 0; i < 4; i++) times += '<span style="left:' + (i * 30 * LPX) + 'px">' + hhmm(L.win + i * half) + '</span>';
+    grid.innerHTML = times + '</div></div>';
+    var first = Math.max(0, Math.min(L.row - 2, sh.length - LROWS)), end = L.win + 7200000;
+    for (var r = first; r < Math.min(sh.length, first + LROWS); r++) {
+      var ch = sh[r], row = el('div', 'lv-row' + (r === L.row ? ' sel' : ''));
+      var h = '<div class="lv-cc"><b>' + ch.num + '</b>' + (ch.logo ? '<img src="' + esc(ch.logo) + '">' : '') + '<span>' + (S.iptv.favs.indexOf(ch.key) >= 0 ? '★ ' : '') + esc(ch.name) + '</span></div><div class="lv-tl">';
+      var progs = (L.guide[ch.key] || []).filter(function (p) { return p.e > L.win && p.s < end; });
+      if (!progs.length) h += '<div class="lv-p' + (r === L.row ? ' on' : '') + '" style="left:0;width:1376px">' + esc(ch.name) + '</div>';
+      progs.forEach(function (p) {
+        var x = Math.max(0, (p.s - L.win) / 60000 * LPX), x2 = Math.min(1380, (p.e - L.win) / 60000 * LPX);
+        var live = now >= p.s && now < p.e, on = r === L.row && sel === p;
+        h += '<div class="lv-p' + (live ? ' live' : '') + (on ? ' on' : '') + '" style="left:' + x + 'px;width:' + Math.max(4, x2 - x - 4) + 'px">' + esc(p.title) + (live ? '<i style="width:' + ((now - p.s) / (p.e - p.s) * 100) + '%"></i>' : '') + '</div>';
+      });
+      row.innerHTML = h + '</div>';
+      grid.appendChild(row);
+    }
+    var nx = (now - L.win) / 60000 * LPX; if (nx > 0 && nx < 1380) { var nl = el('div', 'lv-now'); nl.style.left = (380 + nx) + 'px'; grid.appendChild(nl); }
+
+    grid._keys = function (k) {
+      var list = liveShown(), cc = list[L.row];
+      if (k >= 48 && k <= 57) { liveDigit(k - 48); return true; }
+      if (k === 38 || k === 427) { if (L.row === 0 && k === 38) return false; L.row = Math.max(0, L.row - (k === 427 ? LROWS : 1)); }
+      else if (k === 40 || k === 428) L.row = Math.min(list.length - 1, L.row + (k === 428 ? LROWS : 1));
+      else if (k === 37 || k === 39) {
+        var g = (L.guide[cc.key] || []), p = selProg(cc), i = g.indexOf(p);
+        if (k === 39) { if (i >= 0 && g[i + 1]) L.t = g[i + 1].s; else L.t = Math.min(L.t + 1800000, now + 24 * 3600000); }
+        else { L.t = i > 0 ? g[i - 1].s : L.t - 1800000; if (L.t < now - 3 * 3600000) L.t = now - 3 * 3600000; }
+        liveRefresh(); return true;
+      }
+      else if (k === 13) {
+        var sp = selProg(cc);
+        if (sp && sp.s > now) { toast(sp.title + ' starts at ' + hhmm(sp.s)); return true; }
+        L.prev = L.cur && L.cur.key; L.t = now; livePlay(cc, 'full'); return true;
+      }
+      else if (k === 403 || k === 405) { favToggle(cc); return true; }
+      else return false;
+      liveRefresh(); schedulePreview(); return true;
+    };
+    grid.onclick = function () {};
+    if (L.cur && !L.full) setTimeout(function () { if (L.cur && !L.full) livePlay(L.cur, 'mini'); }, 0);
+    setTimeout(function () { if (!F.cur || F.cur.dataset.auto) { if (F.cur) delete F.cur.dataset.auto; setFocus(grid); if (!L.cur) schedulePreview(); } }, 45);
+  }
+  function selProg(c) {
+    var g = L.guide[c.key] || [], t = L.t || Date.now();
+    for (var i = 0; i < g.length; i++) if (t >= g[i].s && t < g[i].e) return g[i];
+    for (i = 0; i < g.length; i++) if (g[i].s > t) return g[i];
+    return null;
+  }
+  function favToggle(c) {
+    var i = S.iptv.favs.indexOf(c.key);
+    if (i >= 0) S.iptv.favs.splice(i, 1); else S.iptv.favs.push(c.key);
+    saveIptv(); toast(i >= 0 ? 'Removed from favourites' : '★ Added ' + c.name + ' to favourites'); liveRefresh();
+  }
+  function iptvSettings(inner) {
+    var lp = el('div', 'panel'); inner.appendChild(lp);
+    lp.innerHTML = '<h3>Live TV (IPTV)</h3><p>Add your own M3U playlist link to get a Live TV tab with channels and a TV guide. A guide (XMLTV) link is optional; many playlists include one. Easiest: add it on your phone in Nexus › Movies & TV › Live TV and press <b>Send to TV</b>.</p>';
+    lp.appendChild(button(S.iptv.on ? 'Live TV tab: On' : 'Live TV tab: Off', S.iptv.on, function () { S.iptv.on = !S.iptv.on; saveIptv(); render(true); }));
+    S.iptv.lists.forEach(function (l) {
+      var r = el('div', 'addon'); r.innerHTML = '<div><b>' + esc(l.name) + '</b><br><small>' + esc(l.url.replace(/(username|password|user|pass)=[^&]*/gi, '$1=…')) + '</small></div>';
+      r.appendChild(button('Remove', false, function () { S.iptv.lists = S.iptv.lists.filter(function (x) { return x.id !== l.id; }); saveIptv(); L.at = 0; render(true); }));
+      lp.appendChild(r);
+    });
+    function inp(ph) { var i = el('input'); i.type = 'url'; i.placeholder = ph; i.setAttribute('data-f', ''); i.onclick = function () { i.focus(); }; i.onkeydown = function (e) { if (e.keyCode === 13 || e.keyCode === 65376) { e.preventDefault(); i.blur(); } }; lp.appendChild(i); return i; }
+    var nm = inp('Name (optional)'); nm.type = 'text';
+    var u = inp('M3U link  https://…'), g = inp('Guide link (optional)  https://…xml');
+    lp.appendChild(button('Add playlist', true, function () {
+      if (!/^https?:\/\//.test(u.value.trim())) { toast('That link should start with http'); return; }
+      iptvAdd(nm.value, u.value, g.value); render(true);
+    }));
+    if (S.iptv.lists.length) lp.appendChild(button('Reload channels & guide', false, function () { L.at = 0; liveLoad(true); toast('Reloading…'); }));
+  }
+  function iptvAdd(name, url, epg) {
+    url = String(url || '').trim();
+    S.iptv.lists = S.iptv.lists.filter(function (x) { return x.url !== url; }).concat([{ id: Date.now().toString(36), name: String(name || '').trim() || 'Playlist ' + (S.iptv.lists.length + 1), url: url, epg: String(epg || '').trim() }]);
+    S.iptv.on = true; saveIptv(); L.at = 0;
+    toast('Added ' + S.iptv.lists[S.iptv.lists.length - 1].name + '. Find it in the Live TV tab.');
+  }
+
   // ---- Player -----------------------------------------------------------------------------------
   var P = { on: false, ctx: null, osdTimer: 0, saveTimer: 0, seekAcc: 0, seekTimer: 0 };
   var video = $('#video');
   function play(ctx) {
+    stopLive();
+    $('#player').classList.remove('live', 'mini');
     P.ctx = ctx; P.on = true;
     $('#player').classList.remove('hidden');
     $('#playerMsg').classList.add('hidden');
@@ -1314,15 +1634,16 @@
   video.addEventListener('playing', function () { $('#spinner').classList.add('hidden'); });
   video.addEventListener('waiting', function () { $('#spinner').classList.remove('hidden'); });
   video.addEventListener('timeupdate', updateOsd);
-  video.addEventListener('ended', function () { saveProgress(true); stopPlayer(); });
+  video.addEventListener('ended', function () { if (L.cur) return; saveProgress(true); stopPlayer(); });
   video.addEventListener('error', function () {
     $('#spinner').classList.add('hidden');
+    if (L.cur) { var lm = $('#playerMsg'); lm.classList.remove('hidden'); lm.innerHTML = L.full ? 'This channel isn\'t working right now.<br>▲ ▼ to change channel · BACK for the guide' : 'Channel not available'; report('iptv', 'Channel ' + L.cur.name + ' failed: ' + (video.error ? video.error.code : '?')); return; }
     report('playback', (P.ctx ? P.ctx.title : '?') + ': video error ' + (video.error ? video.error.code : ''), 'Source host: ' + String(P.ctx && P.ctx.url).replace(/^https?:\/\/([^/]+).*/, '$1') + (video.error && video.error.message ? '\n' + video.error.message : ''));
     var m = $('#playerMsg'); m.classList.remove('hidden');
     m.innerHTML = 'This source won\'t play on the TV (format or link problem).<br>Press <b>BACK</b> and try another source.';
   });
   function saveProgress(force) {
-    if (!P.ctx || !video.duration || !isFinite(video.duration)) return;
+    if (!P.on || !P.ctx || !video.duration || !isFinite(video.duration)) return;
     var c = P.ctx, key = c.ep ? c.ep.id : c.item.id;
     if (video.duration > 0 && video.currentTime >= video.duration * 0.9) markWatched([key]);
     S.progress[key] = { pos: video.currentTime, dur: video.duration, at: Date.now(), itemId: c.item.id, type: c.item.type, name: c.item.name, poster: c.item.poster, season: c.ep && c.ep.season, episode: c.ep && c.ep.episode };
@@ -1543,6 +1864,7 @@
   function runFix(type, p, setAfter) {
     switch (type) {
       case 'status': Sup.wantStatus = true; return 'Status coming';
+      case 'iptvAdd': if (!/^https?:\/\//.test(String(p.url || ''))) throw new Error('Not a link'); iptvAdd(p.name, p.url, p.epg); if (stack.length === 1 && !P.on && !L.full) render(true); return 'Added ' + (p.name || 'playlist') + ' to Live TV';
       case 'play': if (!P.on) throw new Error('Nothing is playing'); video.play(); showOsd(); return 'Playing';
       case 'pause': if (!P.on) throw new Error('Nothing is playing'); video.pause(); showOsd(); return 'Paused';
       case 'togglePause': if (!P.on) throw new Error('Nothing is playing'); togglePause(); return video.paused ? 'Paused' : 'Playing';
@@ -1616,6 +1938,7 @@
   // ---- Keys -------------------------------------------------------------------------------------
   try {
     ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaFastForward', 'MediaRewind', 'MediaStop'].forEach(function (k) { tizen.tvinputdevice.registerKey(k); });
+    ['ChannelUp', 'ChannelDown', 'Info', 'PreviousChannel', 'ColorF0Red', 'ColorF2Yellow', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].forEach(function (k) { try { tizen.tvinputdevice.registerKey(k); } catch (e) {} });
   } catch (e) {}
   var KEYQ = { dir: null, raf: 0, auto: true };
   var raf = window.requestAnimationFrame ? window.requestAnimationFrame.bind(window) : function (f) { return setTimeout(f, 16); };
@@ -1626,10 +1949,13 @@
     if (k === 10009 || k === 27 || (k === 8 && !inInput)) {
       e.preventDefault();
       if (inInput) { document.activeElement.blur(); return; }
+      if (L.full && $('#modal').classList.contains('hidden')) { liveMini(); return; }
       if (P.on && $('#modal').classList.contains('hidden')) { stopPlayer(); return; }
+      if (L.mini && stack.length === 1 && F.cur && F.cur.id === 'lv-grid') { stopLive(); var lt = $('#lv-prev span'); if (lt) lt.textContent = 'Preview'; }
       back(); return;
     }
     if (inInput) return; // let the TV keyboard work
+    if (L.full && $('#modal').classList.contains('hidden')) { if (liveKey(k)) e.preventDefault(); return; }
     if (P.on && $('#modal').classList.contains('hidden')) { if (playerKey(k)) e.preventDefault(); return; }
     var dirs = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
     if (F.cur && F.cur._keys && F.cur._keys(k)) { e.preventDefault(); return; }
