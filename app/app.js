@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.4.0';
+  var VERSION = window.NX_CODE_VERSION || '0.4.1';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -232,6 +232,7 @@
   // ---- Theme options: every theme can be tuned (its own variants first, then the common ones) ----
   function swatch(label, hex) { return { label: label, swatch: hex, patch: { colors: { accent: hex } } }; }
   var COMMON_OPTIONS = [
+    { id: 'shell', label: 'How you browse', choices: [{ label: 'Classic rows', patch: { media: { shell: null } } }, { label: 'Side menu + wall', patch: { media: { shell: 'rail' } } }, { label: 'Cover-flow', patch: { media: { shell: 'coverflow' } } }, { label: 'TV guide', patch: { media: { shell: 'guide' } } }, { label: 'Magazine', patch: { media: { shell: 'magazine' } } }] },
     { id: 'accent', label: 'Highlight colour', choices: [swatch('Red', '#E50914'), swatch('Blue', '#3D8BFF'), swatch('Cyan', '#40E0FF'), swatch('Green', '#3DDC97'), swatch('Gold', '#D4AF37'), swatch('Pink', '#FF5CA8'), swatch('Purple', '#A06BFF'), swatch('White', '#F5F5F7')] },
     { id: 'layout', label: 'Top of the screen', choices: [{ label: 'Featured banner', patch: { media: { layout: 'hero' } } }, { label: 'Rows only', patch: { media: { layout: 'rows' } } }] },
     { id: 'cards', label: 'Cards', choices: [{ label: 'Posters', patch: { media: { cards: 'poster' } } }, { label: 'Wide artwork', patch: { media: { cards: 'landscape' } } }, { label: 'Compact', patch: { media: { cards: 'compact' } } }] },
