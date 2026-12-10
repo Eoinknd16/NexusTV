@@ -382,3 +382,8 @@ body.shell-cinema header{background:linear-gradient(180deg,rgba(0,0,0,.7),rgba(0
 #lv-banner .nx{font-size:22px;color:rgba(255,255,255,.65);margin-top:8px}
 #lv-banner .clk{font-size:40px;text-align:right}#lv-banner .clk small{display:block;font-size:16px;color:rgba(255,255,255,.5);margin-top:6px}
 #lv-digits{position:fixed;top:60px;right:90px;font-size:96px;font-weight:900;color:#fff;z-index:30;opacity:0;text-shadow:0 4px 20px #000;transition:opacity .2s}#lv-digits.on{opacity:1}
+.dialog.picker{width:1100px}.dialog.picker .row{display:flex;gap:14px;margin-bottom:18px}
+.pick-list{height:520px;overflow:hidden;position:relative}.pick-list>div{display:flex;flex-direction:column;gap:8px;transition:transform .25s var(--ease)}
+.pick-g{display:flex;align-items:center;gap:18px;font-size:24px}.pick-g small{margin-left:auto;color:var(--muted);font-size:20px}
+.pick-g .ck{width:34px;height:34px;border-radius:8px;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;color:#001018;font-weight:800}
+.pick-g.on .ck{background:var(--cyan);border-color:var(--cyan)}
