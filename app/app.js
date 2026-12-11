@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.5.1';
+  var VERSION = window.NX_CODE_VERSION || '0.5.2';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -584,6 +584,19 @@
     }, 320);
   }
   var PEEK_META = {};
+  // Who's in it and who made it. Cinemeta lists them as cast/director, newer metas as links.
+  function people(f, cat) {
+    var out = [];
+    (f.links || []).forEach(function (l) { if (l && l.category === cat && l.name) out.push(l.name); });
+    return out;
+  }
+  function crewLine(f) {
+    if (!f) return '';
+    var cast = (f.cast && f.cast.length ? f.cast : people(f, 'Cast')).slice(0, 4);
+    var dir = (f.director && f.director.length ? f.director : people(f, 'Directors')).slice(0, 2);
+    var writers = !dir.length ? (f.writer && f.writer.length ? f.writer : people(f, 'Writers')).slice(0, 2) : [];
+    return [cast.length ? 'Starring ' + cast.join(', ') : '', dir.length ? 'Directed by ' + dir.join(', ') : writers.length ? 'Created by ' + writers.join(', ') : ''].filter(Boolean).join('   ·   ');
+  }
   function peekDetails(m) {
     if (PEEK.id !== m.id) return;
     var have = PEEK_META[m.type + ':' + m.id];
@@ -595,9 +608,8 @@
       $('.pmeta', p).innerHTML = bits.map(esc).join('<span>•</span>');
       var d = $('.pdesc', p) || p.appendChild(el('div', 'pdesc', ''));
       d.textContent = full.description || '';
-      var cast = (full.cast || []).slice(0, 4).join(', ');
       var c2 = $('.pcast', p) || p.appendChild(el('div', 'pcast', ''));
-      c2.textContent = cast ? 'Starring ' + cast : '';
+      c2.textContent = crewLine(full);
       p.classList.add('full');
     }, function () {});
   }
@@ -644,6 +656,8 @@
         var bits = [f.releaseInfo || m.releaseInfo || m.year, f.runtime, ((f.genres || m.genres || []).slice(0, 3)).join(' · '), (f.imdbRating || m.imdbRating) ? '★ ' + (f.imdbRating || m.imdbRating) : ''].filter(Boolean);
         $('.cmeta', cn).innerHTML = bits.map(esc).join('<span>•</span>');
         $('.cdesc', cn).textContent = f.description || m.description || '';
+        var cc = $('.ccrew', cn) || $('.cdesc', cn).parentNode.insertBefore(el('div', 'ccrew', ''), $('.cdesc', cn).nextSibling);
+        cc.textContent = crewLine(full);
       }
       function show() {
         var m = cur(); if (!m || m.id === shownId) return; shownId = m.id;
@@ -758,7 +772,9 @@
           $('.cft', cf).textContent = m.name;
           $('.cfm', cf).textContent = [m.releaseInfo || m.year, m.imdbRating ? '★ ' + m.imdbRating : '', (m.genres || []).slice(0, 3).join(' · ')].filter(Boolean).join('   •   ');
           $('.cfd', cf).textContent = m.description || '';
-          if (!m.description) { var key = m.type + ':' + m.id; (PEEK_META[key] ? Promise.resolve(PEEK_META[key]) : meta(m.type, m.id)).then(function (f) { PEEK_META[key] = f; if ((items[i] && (items[i].meta || items[i]).id) === m.id) $('.cfd', cf).textContent = f.description || ''; }, function () {}); }
+          var cfc = $('.cfc', cf) || $('.cfd', cf).parentNode.insertBefore(el('div', 'cfc', ''), $('.cfd', cf).nextSibling);
+          var key = m.type + ':' + m.id; cfc.textContent = crewLine(PEEK_META[key]);
+          (PEEK_META[key] ? Promise.resolve(PEEK_META[key]) : meta(m.type, m.id)).then(function (f) { PEEK_META[key] = f; if ((items[i] && (items[i].meta || items[i]).id) === m.id) { if (!m.description) $('.cfd', cf).textContent = f.description || ''; cfc.textContent = crewLine(f); } }, function () {});
         }, 260);
       }
       function load(nr) {

@@ -387,3 +387,14 @@ body.shell-cinema header{background:linear-gradient(180deg,rgba(0,0,0,.7),rgba(0
 .pick-g{display:flex;align-items:center;gap:18px;font-size:24px}.pick-g small{margin-left:auto;color:var(--muted);font-size:20px}
 .pick-g .ck{width:34px;height:34px;border-radius:8px;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;color:#001018;font-weight:800}
 .pick-g.on .ck{background:var(--cyan);border-color:var(--cyan)}
+.ccrew{font-size:20px;color:rgba(255,255,255,.62);margin-top:10px;max-width:960px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cfc{font-size:19px;color:var(--muted);margin-top:10px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#peek .pcast{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Snappier selection: shorter glides, no re-layering on focus, and each row kept to itself so moving
+   in one doesn't make the TV re-check the rest of the page. */
+:root{--glide:.22s}
+.card{transition:transform .16s var(--ease);contain:layout style}
+.card.focus{z-index:auto}
+.card:after{transition:opacity .12s}
+.strip{contain:layout paint style}
+.row{contain:layout style}
