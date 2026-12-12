@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.6.1';
+  var VERSION = window.NX_CODE_VERSION || '0.6.2';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -116,23 +116,26 @@
   }
   var RES_RANK = { '4K': 5, '1440p': 4, '1080p': 3, '720p': 2, '480p': 1, '': 0 };
   function streams(type, id, onUpdate) {
+    // Same order as Stremio: addons in the order they're installed in your account, and each addon's
+    // own list in the order it sends it. (Sources trickle in as addons answer; the order still holds.)
     var list = S.addons.filter(function (a) { return supports(a, 'stream', type, id); });
     var all = [], pending = list.length, failed = [];
     if (!pending) { onUpdate([], true, []); return; }
-    list.forEach(function (a) {
+    list.forEach(function (a, ai) {
       getJson(a.url + '/stream/' + type + '/' + encId(id) + '.json', 15000).then(function (j) {
-        (j.streams || []).forEach(function (s) {
+        (j.streams || []).forEach(function (s, si) {
           var title = [s.name, s.title || s.description].filter(Boolean).join('\n') || 'Stream';
           var hints = s.behaviorHints || {};
           all.push({
             addon: a.name, title: title, url: s.url || null, infoHash: s.infoHash || null,
             res: resOf(title), needsHeaders: !!(hints.proxyHeaders && hints.proxyHeaders.request),
-            external: s.externalUrl || null,
+            external: s.externalUrl || null, ai: ai, si: si,
+            name: String(s.name || '').split('\n')[0], group: hints.bingeGroup || null,
           });
         });
       }).catch(function () { failed.push(a.name); }).then(function () {
         pending--;
-        all.sort(function (x, y) { return (!!y.url - !!x.url) || (RES_RANK[y.res] - RES_RANK[x.res]); });
+        all.sort(function (x, y) { return (x.ai - y.ai) || (x.si - y.si); });
         onUpdate(all.slice(), pending === 0, failed);
       });
     });
@@ -1334,7 +1337,38 @@
   }
 
   // Sources (streams) list -- inline for movies, in a modal for episodes.
-  function openSources(m, ep) {
+  // The source you picked for a show, so the next episode can use the same one (Stremio's "binge group").
+  S.lastSrc = load('lastSrc', {});
+  S.autoSource = load('autoSource', false);
+  function rememberSource(m, s) {
+    S.lastSrc[m.id] = { addon: s.addon, group: s.group, name: s.name, res: s.res, at: Date.now() };
+    var keys = Object.keys(S.lastSrc); if (keys.length > 300) { keys.sort(function (a, b) { return S.lastSrc[a].at - S.lastSrc[b].at; }); delete S.lastSrc[keys[0]]; }
+    save('lastSrc', S.lastSrc);
+  }
+  function sameSource(prev, s) {
+    if (!prev || !s.url) return false;
+    if (prev.group && s.group) return prev.group === s.group;
+    return s.addon === prev.addon && s.name === prev.name && s.res === prev.res;
+  }
+  // Settings › Play automatically: skip the list and start the same source as last time for this show,
+  // or the first playable one. Off unless you switch it on.
+  function autoPlaySource(m, ep) {
+    var type = m.type || 'movie', id = ep ? ep.id : m.id, prev = S.lastSrc[m.id], done = false;
+    var title = m.name + (ep ? ' · S' + ep.season + 'E' + ep.episode + ' ' + (ep.name || ep.title || '') : '');
+    toast('Starting ' + title + '…', 4000);
+    streams(type, id, function (all, finished) {
+      if (done) return;
+      var pick = prev && all.filter(function (s) { return sameSource(prev, s); })[0];
+      // Wait for every addon before falling back to the first source, so the order is Stremio's.
+      if (!pick && finished) pick = all.filter(function (s) { return s.url; })[0];
+      if (pick) {
+        done = true; rememberSource(m, pick);
+        play({ videoIds: videoIdsOf(m), url: pick.url, item: m, ep: ep, title: title });
+      } else if (finished) { done = true; toast('No source played automatically: pick one', 3500); openSources(m, ep, true); }
+    });
+  }
+  function openSources(m, ep, noAuto) {
+    if (S.autoSource && !noAuto) { autoPlaySource(m, ep); return; }
     var d = el('div', 'dialog');
     d.innerHTML = '<h3>' + esc(m.name) + (ep ? ' · S' + ep.season + ' E' + ep.episode : '') + '</h3><p>Pick a source</p>';
     var box = el('div', 'list'); box.style.height = '640px'; d.appendChild(box);
@@ -1360,10 +1394,11 @@
         var r = el('div', 'item' + (playable ? '' : ' bad'));
         r.id = 'src-' + i;
         r.setAttribute('data-f', '');
-        r.innerHTML = '<div class="res' + (s.res === '4K' ? ' k4' : '') + '">' + (s.res || '—') + '</div><div class="info"><div class="t">' + esc(s.title) + '</div><div class="a">' + esc(s.addon) + (playable ? '' : ' · torrent: needs a debrid service to play on the TV') + '</div></div>';
+        var lastUsed = sameSource(S.lastSrc[m.id], s);
+        r.innerHTML = '<div class="res' + (s.res === '4K' ? ' k4' : '') + '">' + (s.res || '—') + '</div><div class="info"><div class="t">' + esc(s.title) + '</div><div class="a">' + esc(s.addon) + (lastUsed ? ' · ✓ used last time' : '') + (playable ? '' : ' · torrent: needs a debrid service to play on the TV') + '</div></div>';
         r.onclick = function () {
           if (!playable) { toast('Torrent sources can\'t play on the TV. Use a debrid-enabled addon (e.g. Torrentio + Real-Debrid).', 4500); return; }
-          closeModal();
+          closeModal(); rememberSource(m, s);
           play({ videoIds: videoIdsOf(m), url: s.url, item: m, ep: ep, title: m.name + (ep ? ' · S' + ep.season + 'E' + ep.episode + ' ' + (ep.name || ep.title || '') : '') });
         };
         inner.appendChild(r);
@@ -1546,6 +1581,9 @@
       var b = button(l[1], l[0] === S.subLang, function () { S.subLang = l[0]; save('subLang', l[0]); render(); });
       b.style.margin = '0 12px 12px 0'; pl.appendChild(b);
     });
+    var ap = el('p', '', 'Play automatically: skip the list of sources and start the one you used last time for that show, or the first one (in your Stremio order).');
+    pl.appendChild(ap);
+    pl.appendChild(button(S.autoSource ? 'Play automatically: On' : 'Play automatically: Off', S.autoSource, function () { S.autoSource = !S.autoSource; save('autoSource', S.autoSource); render(true); }));
     var ab = el('div', 'panel'); inner.appendChild(ab);
     ab.innerHTML = '<h3>About</h3><p>Nexus TV ' + VERSION + ' for Samsung (TizenBrew). It updates itself: new versions load automatically from GitHub.</p>';
     var clr = button('Clear watch progress', false, function () { S.progress = {}; save('progress', {}); toast('Cleared'); });
@@ -2168,10 +2206,11 @@
         toast('Finding a source for ' + m.name + '…', 5000);
         streams(type, vid, function (all, finished) {
           if (done) return;
-          var best = all.filter(function (x) { return x.url; })[0];
-          // Wait a moment for the better addons unless everything has answered.
-          if (best && (finished || RES_RANK[best.res] >= 3)) {
-            done = true;
+          var prev = S.lastSrc[item.id];
+          var same = prev && all.filter(function (x) { return sameSource(prev, x); })[0];
+          var best = same || (finished && all.filter(function (x) { return x.url; })[0]);
+          if (best) {
+            done = true; rememberSource(item, best);
             play({ videoIds: videoIdsOf(m), url: best.url, item: item, ep: ep, title: title });
             resolve('Playing ' + title + ' (' + best.addon + (best.res ? ' · ' + best.res : '') + ')');
           } else if (finished) { done = true; reject(new Error('No playable source for ' + title)); }
