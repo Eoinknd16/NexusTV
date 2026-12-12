@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.5.2';
+  var VERSION = window.NX_CODE_VERSION || '0.6.0';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -232,7 +232,7 @@
   // ---- Theme options: every theme can be tuned (its own variants first, then the common ones) ----
   function swatch(label, hex) { return { label: label, swatch: hex, patch: { colors: { accent: hex } } }; }
   var COMMON_OPTIONS = [
-    { id: 'shell', label: 'How you browse', choices: [{ label: 'Classic rows', patch: { media: { shell: null } } }, { label: 'Cinema (full-screen art)', patch: { media: { shell: 'cinema' } } }, { label: 'Side menu + wall', patch: { media: { shell: 'rail' } } }, { label: 'Cover-flow', patch: { media: { shell: 'coverflow' } } }, { label: 'TV guide', patch: { media: { shell: 'guide' } } }, { label: 'Magazine', patch: { media: { shell: 'magazine' } } }] },
+    { id: 'shell', label: 'How you browse', choices: [{ label: 'Classic rows', patch: { media: { shell: null } } }, { label: 'Cinema (full-screen art)', patch: { media: { shell: 'cinema' } } }, { label: 'Side menu + wall', patch: { media: { shell: 'rail' } } }, { label: 'Cover-flow', patch: { media: { shell: 'coverflow' } } }, { label: 'TV guide', patch: { media: { shell: 'guide' } } }, { label: 'Magazine', patch: { media: { shell: 'magazine' } } }, { label: 'Constellation', patch: { media: { shell: 'constellation' } } }, { label: 'Record crate', patch: { media: { shell: 'crate' } } }, { label: 'Terminal', patch: { media: { shell: 'terminal' } } }, { label: 'Comic panels', patch: { media: { shell: 'comic' } } }, { label: 'Case board', patch: { media: { shell: 'caseboard' } } }] },
     { id: 'accent', label: 'Highlight colour', choices: [swatch('Red', '#E50914'), swatch('Blue', '#3D8BFF'), swatch('Cyan', '#40E0FF'), swatch('Green', '#3DDC97'), swatch('Gold', '#D4AF37'), swatch('Pink', '#FF5CA8'), swatch('Purple', '#A06BFF'), swatch('White', '#F5F5F7')] },
     { id: 'layout', label: 'Top of the screen', choices: [{ label: 'Featured banner', patch: { media: { layout: 'hero' } } }, { label: 'Rows only', patch: { media: { layout: 'rows' } } }] },
     { id: 'cards', label: 'Cards', choices: [{ label: 'Posters', patch: { media: { cards: 'poster' } } }, { label: 'Wide artwork', patch: { media: { cards: 'landscape' } } }, { label: 'Compact', patch: { media: { cards: 'compact' } } }] },
@@ -569,7 +569,7 @@
   if (!$('#peek')) { var pk = document.createElement('div'); pk.id = 'peek'; document.body.insertBefore(pk, $('#app').nextSibling); }
   function peekFor(e) {
     var sh = (S.theme && S.theme.media || {}).shell;
-    var on = e && e.classList.contains('card') && e._m && stack.length === 1 && stack[0].view === 'home' && !$('#modal:not(.hidden)') && sh !== 'rail' && sh !== 'coverflow' && sh !== 'cinema';
+    var on = e && e.classList.contains('card') && e._m && stack.length === 1 && stack[0].view === 'home' && !$('#modal:not(.hidden)') && ['rail', 'coverflow', 'cinema', 'constellation', 'crate', 'terminal', 'comic', 'caseboard'].indexOf(sh) < 0;
     // Only touch the page's class when it changes (each change restyles the whole page).
     if (!!on !== PEEK.shown) { PEEK.shown = !!on; document.body.classList.toggle('peeking', !!on); }
     clearTimeout(PEEK.t);
@@ -635,6 +635,241 @@
     for (var i = 0; i < 10; i++) { h += '<span>' + (i === 0 ? 'Now · ' : '') + (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes() + '</span>'; d = new Date(d.getTime() + 30 * 60000); }
     t.innerHTML = h; return t;
   }
+  // ---- Shared engine for the round-3 shells ----------------------------------------------------
+  var SHELL_FONTS = { 'sh-const': 'Cormorant+Garamond:ital,wght@0,500;0,700;1,500', 'sh-crate': 'Archivo+Black', 'sh-term': 'IBM+Plex+Mono:wght@400;600', 'sh-comic': 'Bangers', 'sh-case': 'Special+Elite&family=Permanent+Marker' };
+  function shellFont(cls) {
+    var id = 'font-' + cls; if (!SHELL_FONTS[cls] || document.getElementById(id)) return;
+    var l = document.createElement('link'); l.id = id; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=' + SHELL_FONTS[cls] + '&display=swap'; document.head.appendChild(l);
+  }
+  function themedShell(v, sc, defs, cls, spec) {
+    sc.remove(); shellFont(cls);
+    var root = el('div', 'tsh ' + cls); v.appendChild(root);
+    root.innerHTML = spec.frame;
+    var stage = el('div', 'cstage'); stage.setAttribute('data-f', ''); stage.id = 'tsh-stage'; root.appendChild(stage);
+    var st = { r: 0, i: 0, items: [], cache: {}, defs: defs, root: root, t: 0, dt: 0 };
+    function cur() { var m = st.items[st.i]; return m && (m.meta || m); }
+    st.cur = cur;
+    function details() {
+      var m = cur(); if (!m) return;
+      clearTimeout(st.dt);
+      st.dt = setTimeout(function () {
+        var key = m.type + ':' + m.id;
+        (PEEK_META[key] ? Promise.resolve(PEEK_META[key]) : meta(m.type, m.id)).then(function (f) { PEEK_META[key] = f; if (cur() && cur().id === m.id && spec.full) spec.full(st, m, f); }, function () {});
+      }, 600);
+    }
+    function paint(rowChanged) {
+      spec.paint(st, rowChanged);
+      var m = cur(); var key = m && m.type + ':' + m.id;
+      if (m && PEEK_META[key] && spec.full) spec.full(st, m, PEEK_META[key]); else details();
+    }
+    function load(nr) {
+      st.r = nr; st.i = 0; st.items = [];
+      if (spec.rows) spec.rows(st);
+      (st.cache[nr] ? Promise.resolve(st.cache[nr]) : Promise.resolve().then(defs[nr].load)).then(function (list) {
+        st.cache[nr] = list || []; if (st.r !== nr) return;
+        st.items = st.cache[nr].slice(0, spec.max || 24);
+        paint(true);
+      }).catch(function () { st.items = []; paint(true); });
+    }
+    var swap = !!spec.vertical; // Terminal: up/down are titles, left/right are rows
+    stage._keys = function (k) {
+      var prevT = swap ? 38 : 37, nextT = swap ? 40 : 39, prevR = swap ? 37 : 38, nextR = swap ? 39 : 40;
+      if (k === prevT) { if (st.i > 0) { st.i--; paint(false); } else if (swap && k === 38) return false; return true; }
+      if (k === nextT) { if (st.i < st.items.length - 1) { st.i++; paint(false); } return true; }
+      if (k === nextR) { if (st.r < defs.length - 1) load(st.r + 1); return true; }
+      if (k === prevR) { if (st.r > 0) { load(st.r - 1); return true; } return !swap ? false : true; }
+      var m = cur(); if (!m) return false;
+      if (k === 13) { go('detail', { type: m.type, id: m.id, name: m.name, poster: m.poster }); return true; }
+      if (k === 415 || k === 10252) { Promise.resolve().then(function () { return playTitle({ type: m.type, id: m.id }); }).catch(function () { go('detail', { type: m.type, id: m.id, name: m.name, poster: m.poster }); }); return true; }
+      if ((k === 405 || k === 406) && spec.jump) { spec.jump(st, paint); return true; }
+      return false;
+    };
+    if (defs.length) { load(0); setTimeout(function () { if (!F.cur || F.cur.classList.contains('tab')) setFocus(stage); }, 40); }
+  }
+  function q(st, sel) { return st.root.querySelector(sel); }
+  function yearOf(m, f) { return (f && (f.releaseInfo || f.year)) || m.releaseInfo || m.year || ''; }
+  function genresOf(m, f) { return ((f && f.genres) || m.genres || []).slice(0, 2).join(', '); }
+  function setText(st, sel, t) { var e = q(st, sel); if (e) e.textContent = t || ''; }
+  function rowNames(st, sel) {
+    var box = q(st, sel); if (!box) return;
+    box.innerHTML = st.defs.map(function (d, j) { return '<span class="' + (j === st.r ? 'on' : Math.abs(j - st.r) === 1 ? 'near' : 'far') + '">' + esc(d.title) + '</span>'; }).join('');
+  }
+
+  // 1 · Constellation: the row is a constellation of stars; the one you're on blooms into a card.
+  var CONST = {
+    max: 12,
+    frame: '<div class="k-sky"></div><div class="k-title">Tonight\'s sky</div><div class="k-row"></div><div class="k-rows"></div><svg class="k-lines" width="1920" height="1080"></svg><div class="k-stars"></div>' +
+      '<div class="k-card"><div class="k-poster"></div><div class="k-txt"><div class="k-in"></div><div class="k-name"></div><div class="k-meta"></div><div class="k-desc"></div><div class="k-crew"></div></div></div>' +
+      '<div class="k-hint">◀ ▶ hop between stars · ▲ ▼ next constellation · OK open · ▶ play</div>',
+    rows: function (st) { setText(st, '.k-row', st.defs[st.r].title.toUpperCase()); rowNames(st, '.k-rows'); },
+    pos: function (j, n) {
+      // A gentle zig-zag across the left of the sky, the same shape every time for this many stars.
+      var x = 140 + j * (720 / Math.max(1, n - 1)), y = 520 + Math.sin(j * 1.7) * 170 + (j % 2 ? 60 : -40);
+      return [Math.round(x), Math.round(y)];
+    },
+    paint: function (st, rowChanged) {
+      var n = st.items.length, stars = q(st, '.k-stars'), lines = q(st, '.k-lines'), self = CONST;
+      if (rowChanged) {
+        var h = '', l = '';
+        st.items.forEach(function (x, j) {
+          var m = x.meta || x, p = self.pos(j, n);
+          h += '<div class="k-star' + (isWatched(m.id) ? ' bright' : '') + '" style="left:' + p[0] + 'px;top:' + p[1] + 'px"><i></i><span>' + esc(m.name) + '</span></div>';
+          if (j) { var a = self.pos(j - 1, n); l += '<line x1="' + a[0] + '" y1="' + a[1] + '" x2="' + p[0] + '" y2="' + p[1] + '"/>'; }
+        });
+        stars.innerHTML = h; lines.innerHTML = l;
+        st.root.classList.remove('fresh'); void st.root.offsetWidth; st.root.classList.add('fresh');
+      }
+      var kids = stars.children; for (var k = 0; k < kids.length; k++) kids[k].classList.toggle('on', k === st.i);
+      var m = st.cur(); if (!m) return;
+      q(st, '.k-poster').style.backgroundImage = m.poster ? 'url("' + m.poster + '")' : '';
+      setText(st, '.k-in', 'IN THE ' + st.defs[st.r].title.toUpperCase() + ' CONSTELLATION');
+      setText(st, '.k-name', m.name); setText(st, '.k-meta', [yearOf(m), genresOf(m)].filter(Boolean).join(' · '));
+      setText(st, '.k-desc', m.description); setText(st, '.k-crew', '');
+    },
+    full: function (st, m, f) { setText(st, '.k-meta', [yearOf(m, f), f.runtime, genresOf(m, f)].filter(Boolean).join(' · ')); setText(st, '.k-desc', f.description || m.description); setText(st, '.k-crew', crewLine(f)); }
+  };
+
+  // 2 · Record Crate: flick through sleeves in a crate; the one you're on is pulled out with its liner notes.
+  var CRATE = {
+    frame: '<div class="r-head"><b>CRATE DIGGING</b><div class="r-tabs"></div></div><div class="r-sleeve"><div class="r-art"></div><div class="r-vinyl"><i>NEXUS<br>33⅓</i></div></div>' +
+      '<div class="r-notes"><div class="r-lab">LINER NOTES</div><div class="r-name"></div><div class="r-meta"></div><div class="r-desc"></div><div class="r-crew"></div><div class="r-hint">OK  DROP THE NEEDLE     ▲ ▼  NEXT CRATE</div></div>' +
+      '<div class="r-crate"><div class="r-track"></div></div>',
+    rows: function (st) { rowNames(st, '.r-tabs'); },
+    paint: function (st, rowChanged) {
+      var tr = q(st, '.r-track');
+      if (rowChanged) tr.innerHTML = st.items.map(function (x) { var m = x.meta || x; return '<div class="r-s' + (isWatched(m.id) ? ' worn' : '') + '" style="background-image:url(&quot;' + esc(m.poster || '') + '&quot;)"><span>' + esc(m.name) + '</span></div>'; }).join('');
+      var kids = tr.children; for (var k = 0; k < kids.length; k++) kids[k].className = 'r-s' + (k === st.i ? ' out' : k < st.i ? ' before' : '') + (kids[k].classList.contains('worn') ? ' worn' : '');
+      tr.style.transform = 'translate3d(' + (-Math.max(0, st.i - 3) * 96) + 'px,0,0)';
+      var m = st.cur(); if (!m) return;
+      var art = q(st, '.r-art'); art.style.backgroundImage = m.poster ? 'url("' + m.poster + '")' : '';
+      var sl = q(st, '.r-sleeve'); sl.classList.remove('pull'); void sl.offsetWidth; sl.classList.add('pull');
+      setText(st, '.r-name', m.name); setText(st, '.r-meta', [yearOf(m), genresOf(m)].filter(Boolean).join(' · '));
+      setText(st, '.r-desc', m.description); setText(st, '.r-crew', '');
+    },
+    full: function (st, m, f) { setText(st, '.r-meta', [yearOf(m, f), f.runtime, genresOf(m, f)].filter(Boolean).join(' · ')); setText(st, '.r-desc', f.description || m.description); setText(st, '.r-crew', crewLine(f)); }
+  };
+
+  // 3 · Terminal: rows are folders, titles a file listing, the details print like a text file.
+  // ▲ ▼ move through titles (like a list), ◀ ▶ change folder.
+  function slug(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
+  var TERM = {
+    vertical: true, max: 18,
+    frame: '<div class="t-scan"></div><div class="t-top"><span>nexus@livingroom:~/movies-and-tv$ ls --by-row</span><span class="t-clock"></span></div>' +
+      '<div class="t-dirs"></div><div class="t-files"></div>' +
+      '<div class="t-cat"><div class="t-dim t-cmd"></div><div class="t-poster"><span></span></div><div class="t-name"></div><div class="t-dim t-meta"></div><div class="t-desc"></div><div class="t-dim t-crew"></div><div class="t-btns"><span>[ ./play ]</span><span>[ OK: open ]</span></div></div>' +
+      '<div class="t-hint">▲ ▼ move the cursor · ◀ ▶ change folder · OK open · ▶ play · watched titles are read-only (r--)</div>',
+    rows: function (st) {
+      q(st, '.t-dirs').innerHTML = '<div class="t-dim">drwx  rows/</div>' + st.defs.map(function (d, j) { return '<div class="' + (j === st.r ? 'sel' : '') + '">' + (j === st.defs.length - 1 ? '└── ' : '├── ') + esc(slug(d.title)) + '/</div>'; }).join('') + '<div class="t-dim" style="margin-top:28px">$ cd ' + esc(slug(st.defs[st.r].title)) + ' && ls -l</div>';
+      var d = new Date(); setText(st, '.t-clock', (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes());
+    },
+    paint: function (st, rowChanged) {
+      var box = q(st, '.t-files');
+      if (rowChanged) box.innerHTML = '<div class="t-dim">perm   year  title</div>' + st.items.map(function (x) { var m = x.meta || x; return '<div class="t-f' + (isWatched(m.id) ? ' ro' : '') + '">' + (isWatched(m.id) ? 'r--' : 'rw-') + '    ' + esc(String(m.releaseInfo || m.year || '----').slice(0, 4)) + '  ' + esc(slug(m.name)) + '</div>'; }).join('') + '<div class="t-dim">$ <b class="t-cursor"></b></div>';
+      var f = box.querySelectorAll('.t-f'); for (var k = 0; k < f.length; k++) f[k].classList.toggle('sel', k === st.i);
+      var m = st.cur(); if (!m) return;
+      setText(st, '.t-cmd', '$ cat ' + slug(m.name) + '.nfo');
+      var p = q(st, '.t-poster'); p.style.backgroundImage = m.poster ? 'url("' + m.poster + '")' : ''; p.firstChild.textContent = m.name.toUpperCase();
+      setText(st, '.t-name', (m.name + (m.year ? ' (' + m.year + ')' : '')).toUpperCase());
+      setText(st, '.t-meta', 'genre=' + slug(genresOf(m)).replace(/-/g, ','));
+      setText(st, '.t-desc', m.description ? '> ' + m.description : ''); setText(st, '.t-crew', '');
+    },
+    full: function (st, m, f) {
+      setText(st, '.t-meta', ['runtime=' + (f.runtime || '?'), 'genre=' + slug(genresOf(m, f)).replace(/-/g, ',')].join('  '));
+      setText(st, '.t-desc', (f.description || m.description) ? '> ' + (f.description || m.description) : '');
+      setText(st, '.t-crew', crewLine(f).replace('Starring ', 'cast: ').replace('   ·   Directed by ', '\ndir:  ').replace('   ·   Created by ', '\nby:   '));
+    }
+  };
+
+  // 4 · Comic Panels: each row is an issue; the title you're on is the big panel, the next ones fill the page.
+  var COMIC_SFX = ['KRAK!', 'BANG!', 'WHOOSH', 'POW!', 'ZOOM', 'BLAM!', 'RING!', 'CHOMP!', 'EEK!'];
+  var COMIC = {
+    frame: '<div class="m-dots"></div><div class="m-mast"><b>NEXUS COMICS</b><span class="m-issue"></span><span class="m-nav"></span></div>' +
+      '<div class="m-page"><div class="m-hero"><div class="m-art"></div><div class="m-cap"></div><div class="m-bub"></div><div class="m-big"></div><div class="m-btn">READ IT! ▶</div></div><div class="m-grid"></div></div>' +
+      '<div class="m-hint">◀ ▶ next panel · ▲ ▼ previous / next issue · OK open · watched titles get THE END</div>',
+    rows: function (st) {
+      setText(st, '.m-issue', 'ISSUE #' + (st.r + 1) + ' · ' + st.defs[st.r].title.toUpperCase());
+      var p = st.defs[st.r - 1], n = st.defs[st.r + 1];
+      setText(st, '.m-nav', (p ? '▲ ' + p.title.toUpperCase() : '') + (p && n ? '   ·   ' : '') + (n ? '▼ ' + n.title.toUpperCase() : ''));
+    },
+    paint: function (st) {
+      var m = st.cur(); if (!m) return;
+      q(st, '.m-art').style.backgroundImage = 'url("' + artOf(m) + '")';
+      setText(st, '.m-big', m.name.toUpperCase());
+      setText(st, '.m-cap', m.description ? m.description.split(/[.!?]\s/)[0].toUpperCase() : (yearOf(m) + '').toUpperCase());
+      setText(st, '.m-bub', '');
+      var h = q(st, '.m-hero'); h.classList.remove('pop'); void h.offsetWidth; h.classList.add('pop');
+      // The next nine titles fill the rest of the page in reading order.
+      var g = '';
+      for (var k = 1; k <= 9; k++) {
+        var x = st.items[st.i + k]; if (!x) break; var mm = x.meta || x;
+        g += '<div class="m-p" style="background-image:url(&quot;' + esc(mm.poster || '') + '&quot;)"><em>' + (isWatched(mm.id) ? '<i class="end">THE END</i>' : COMIC_SFX[(st.i + k) % COMIC_SFX.length]) + '</em><span>' + esc(mm.name) + '</span></div>';
+      }
+      q(st, '.m-grid').innerHTML = g;
+    },
+    full: function (st, m, f) {
+      var crew = crewLine(f);
+      setText(st, '.m-bub', crew ? '"' + crew.replace('   ·   ', '! ') + '!"' : '');
+      if (f.description) setText(st, '.m-cap', f.description.split(/[.!?]\s/)[0].toUpperCase());
+    }
+  };
+
+  // 5 · Case Board: photos pinned to cork; red string links titles that share an actor or director.
+  var CASE_SLOTS = [[520, 260, -4], [160, 150, 3], [840, 120, 5], [180, 560, -3], [520, 660, 4], [860, 560, -5], [1250, 540, 2]];
+  var CASE = {
+    max: 30,
+    frame: '<div class="c-cork"></div><div class="c-tabs"></div><svg class="c-string" width="1920" height="1080"></svg><div class="c-pics"></div>' +
+      '<div class="c-file"><div class="c-no"></div><div class="c-lab">SUBJECT</div><div class="c-name"></div><div class="c-meta"></div><div class="c-desc"></div><div class="c-crew"></div><div class="c-btns"><span>OPEN THE CASE ▶</span><span class="c-follow">YELLOW: FOLLOW THE STRING</span></div></div>' +
+      '<div class="c-hint">◀ ▶ next photo · ▲ ▼ next board · OK open the case · yellow follows the string to a title with the same people</div>',
+    rows: function (st) { rowNames(st, '.c-tabs'); },
+    win: function (st) { return Math.floor(st.i / CASE_SLOTS.length) * CASE_SLOTS.length; },
+    paint: function (st) {
+      var from = CASE.win(st), pics = '', self = CASE;
+      for (var k = 0; k < CASE_SLOTS.length; k++) {
+        var x = st.items[from + k]; if (!x) break; var m = x.meta || x, s = CASE_SLOTS[k], on = from + k === st.i;
+        pics += '<div class="c-pic' + (on ? ' on' : '') + '" style="left:' + s[0] + 'px;top:' + s[1] + 'px;transform:rotate(' + s[2] + 'deg)"><b></b><div class="c-ph" style="background-image:url(&quot;' + esc(m.poster || '') + '&quot;)"></div><span>' + esc(m.name) + '</span>' + (isWatched(m.id) ? '<i class="solved">SOLVED</i>' : '') + '</div>';
+      }
+      q(st, '.c-pics').innerHTML = pics;
+      var m0 = st.cur(); if (!m0) return;
+      setText(st, '.c-no', 'CASE No. ' + (yearOf(m0) || '----') + '-' + String(m0.id || '').slice(-4).toUpperCase());
+      setText(st, '.c-name', m0.name.toUpperCase()); setText(st, '.c-meta', [yearOf(m0), genresOf(m0)].filter(Boolean).join(' · '));
+      setText(st, '.c-desc', m0.description ? 'FACTS: ' + m0.description : ''); setText(st, '.c-crew', '');
+      self.strings(st);
+    },
+    // String goes from the photo you're on to every photo on the board that shares someone with it.
+    strings: function (st) {
+      var from = CASE.win(st), here = st.cur(), mine = PEEK_META[here.type + ':' + here.id], out = '';
+      var who = function (f) { if (!f) return []; return [].concat(f.cast || people(f, 'Cast'), f.director || people(f, 'Directors')); };
+      var mw = who(mine), s0 = CASE_SLOTS[st.i - from];
+      for (var k = 0; k < CASE_SLOTS.length; k++) {
+        var x = st.items[from + k]; if (!x || from + k === st.i) continue; var m = x.meta || x;
+        var f = PEEK_META[m.type + ':' + m.id];
+        if (mw.length && who(f).some(function (p) { return mw.indexOf(p) >= 0; })) { var s = CASE_SLOTS[k]; out += '<line x1="' + (s0[0] + 110) + '" y1="' + (s0[1] + 30) + '" x2="' + (s[0] + 110) + '" y2="' + (s[1] + 30) + '"/>'; }
+      }
+      q(st, '.c-string').innerHTML = out;
+    },
+    full: function (st, m, f) {
+      setText(st, '.c-meta', [yearOf(m, f), f.runtime, genresOf(m, f)].filter(Boolean).join(' · '));
+      if (f.description) setText(st, '.c-desc', 'FACTS: ' + f.description);
+      setText(st, '.c-crew', crewLine(f).replace('Starring', 'PERSONS OF INTEREST:').replace('Directed by', 'DIRECTED BY:').replace('Created by', 'CREATED BY:'));
+      // Fetch the neighbours' people quietly so the string can be drawn.
+      var from = CASE.win(st), left = 0;
+      for (var k = 0; k < CASE_SLOTS.length; k++) {
+        var x = st.items[from + k]; if (!x) break; var mm = x.meta || x, key = mm.type + ':' + mm.id;
+        if (!PEEK_META[key]) { left++; meta(mm.type, mm.id).then((function (kk) { return function (ff) { PEEK_META[kk] = ff; if (--left === 0 && st.cur() && st.cur().id === m.id) CASE.strings(st); }; })(key), function () { left--; }); }
+      }
+      CASE.strings(st);
+    },
+    // Yellow: jump to the next title on this board that shares someone with this one.
+    jump: function (st, paint) {
+      var here = st.cur(), mine = PEEK_META[here.type + ':' + here.id]; if (!mine) return;
+      var mw = [].concat(mine.cast || people(mine, 'Cast'), mine.director || people(mine, 'Directors'));
+      for (var d = 1; d < st.items.length; d++) {
+        var j = (st.i + d) % st.items.length, m = st.items[j].meta || st.items[j], f = PEEK_META[m.type + ':' + m.id];
+        if (f && [].concat(f.cast || people(f, 'Cast'), f.director || people(f, 'Directors')).some(function (p) { return mw.indexOf(p) >= 0; })) { st.i = j; paint(false); return; }
+      }
+      toast('No string from this one yet');
+    }
+  };
   var SHELLS = {
     // Cinema: the selected title fills the screen; its name and details sit just above the only row.
     // Left/right picks, up/down switches rows, OK opens it, Play plays.
@@ -688,8 +923,15 @@
         $('.cname b', cn).textContent = defs[r].title;
         $('.cup', cn).textContent = defs[r - 1] ? '▲ ' + defs[r - 1].title : '';
         $('.cdown', cn).textContent = defs[r + 1] ? '▼ ' + defs[r + 1].title : '';
+        // Row names: the current one always sits in the same spot in white, the rows above and below in
+        // grey, nothing else; the list slides to bring the new row into place.
         var lst = $('.clist', cn);
-        if (lst) lst.innerHTML = defs.map(function (d, j) { return '<div' + (j === r ? ' class="on"' : '') + '>' + esc(d.title) + '</div>'; }).join('');
+        if (lst) {
+          if (!lst.firstChild) lst.innerHTML = '<div class="cl-in">' + defs.map(function (d) { return '<div>' + esc(d.title) + '</div>'; }).join('') + '</div>';
+          var lin = lst.firstChild, kids = lin.children;
+          for (var q = 0; q < kids.length; q++) kids[q].className = q === r ? 'on' : Math.abs(q - r) === 1 ? 'near' : '';
+          lin.style.transform = 'translate3d(0,' + (-(r * 64)) + 'px,0)';
+        }
         var row = $('.crow', cn); row.classList.remove('flip'); void row.offsetWidth; row.classList.add('flip');
         (cache[r] ? Promise.resolve(cache[r]) : Promise.resolve().then(defs[r].load)).then(function (list) {
           cache[r] = list || []; if (r !== nr) return;
@@ -714,6 +956,13 @@
       };
       if (defs.length) { load(0); setTimeout(function () { if (!F.cur || F.cur.classList.contains('tab')) setFocus(stage); }, 40); }
     },
+    // ---- Round 3: five more ways to browse. Each is one focus point that owns the D-pad:
+    // ◀ ▶ = titles in the row, ▲ ▼ = the row (Terminal swaps these, like a file list), OK = open, ▶‖ = play.
+    constellation: function (v, sc, inner, defs) { themedShell(v, sc, defs, 'sh-const', CONST); },
+    crate: function (v, sc, inner, defs) { themedShell(v, sc, defs, 'sh-crate', CRATE); },
+    terminal: function (v, sc, inner, defs) { themedShell(v, sc, defs, 'sh-term', TERM); },
+    comic: function (v, sc, inner, defs) { themedShell(v, sc, defs, 'sh-comic', COMIC); },
+    caseboard: function (v, sc, inner, defs) { themedShell(v, sc, defs, 'sh-case', CASE); },
     // A menu rail down the left with every row; the one you're on fills a big poster wall.
     rail: function (v, sc, inner, defs) {
       sc.remove();
