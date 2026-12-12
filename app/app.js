@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.6.0';
+  var VERSION = window.NX_CODE_VERSION || '0.6.1';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -193,6 +193,14 @@
     document.body.className = document.body.className.replace(/\b(ps|fx|rt|tr|hd|ly|shell)-\S+|\bno-titles\b/g, '').trim();
     r.removeProperty('--pr');
     if (!t) return;
+    // A theme newer than this copy of Nexus TV (a way of browsing it doesn't know yet): fetch the update now.
+    var wantShell = t.media && t.media.shell;
+    if (wantShell && window.NX_UPDATE) setTimeout(function () {
+      if (typeof SHELLS !== 'undefined' && !SHELLS[wantShell] && ['guide', 'magazine'].indexOf(wantShell) < 0) {
+        toast('Getting the update this theme needs…', 4000);
+        window.NX_UPDATE(true).then(function (msg) { toast(msg + ' Restart Nexus TV to use ' + (t.name || 'this theme') + '.', 6000); }, function () {});
+      }
+    }, 500);
     // Movies & shows layout from media themes.
     var md = t.media || {};
     if (md.posterSize === 'small' || md.posterSize === 'large') document.body.classList.add('ps-' + md.posterSize);
@@ -1197,12 +1205,17 @@
         inner.appendChild(el('div', 'empty', S.auth.authKey ? 'Your Stremio library is empty.' : 'Log in to Stremio in Settings to see your library and continue watching from your other devices.'));
         return;
       }
+      var ldefs = [];
       ['movie', 'series'].forEach(function (t) {
         var items = lib.filter(function (l) { return l.type === t; });
-        if (items.length) row(inner, t === 'movie' ? 'Movies' : 'Series', function () { return items; });
+        if (items.length) ldefs.push({ title: t === 'movie' ? 'Movies' : 'Series', load: function () { return items; } });
         lib = lib.filter(function (l) { return l.type !== t; });
       });
-      if (lib.length) row(inner, 'Other', function () { return lib; });
+      if (lib.length) { var other = lib; ldefs.push({ title: 'Other', load: function () { return other; } }); }
+      // Themes with their own way of browsing use it for the library too.
+      var lshell = (S.theme && S.theme.media || {}).shell;
+      if (lshell && SHELLS[lshell]) { SHELLS[lshell](v, sc, inner, ldefs); return; }
+      ldefs.forEach(function (d) { row(inner, d.title, d.load); });
       return;
     }
     var type = S.tab;
