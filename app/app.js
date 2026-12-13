@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.12';
+  var VERSION = window.NX_CODE_VERSION || '0.7.13';
   // Loading screen. The installed Samsung app keeps the page it was installed with (only this code
   // updates itself), so draw the loading screen here too if that page doesn't have it.
   (function () {
@@ -486,7 +486,11 @@
     while (n && n !== ancestor) { y += n.offsetTop; n = n.offsetParent; }
     return y;
   }
-  function zoneOf(e) { return e.closest('#modal') ? 'modal' : e.closest('header') ? 'header' : 'view'; }
+  // Areas the remote stays inside. Settings is two: the list of sections, and the settings themselves
+  // (you only leave the settings by going all the way left, or with BACK).
+  function zoneOf(e) { return e.closest('#modal') ? 'modal' : e.closest('header') ? 'header' : e.closest('.set-nav') ? 'setnav' : e.closest('.set-wrap .scroller') ? 'setbody' : 'view'; }
+  function setNavOn() { return $('.set-nav .set-item.on') || $('.set-nav .set-item'); }
+  function setBodyFirst() { return Array.prototype.filter.call(document.querySelectorAll('.set-wrap .scroller [data-f]'), function (x) { return x.offsetParent !== null; })[0]; }
   // Rows of cards are the hot path: neighbours are found directly instead of measuring the whole page.
   function fastMove(dir) {
     var c = F.cur;
@@ -554,8 +558,13 @@
       if (score < bestScore) { bestScore = score; best = e; }
     });
     if (best) setFocus(best);
+    else if (z === 'setbody') { if (dir === 'left') { var sn = setNavOn(); if (sn) setFocus(sn); } } // up/down at the ends: stay put
+    else if (z === 'setnav') {
+      if (dir === 'right') { var sb = setBodyFirst(); if (sb) setFocus(sb); }
+      else if (dir === 'up') { var t0 = $('#tabs .tab.on'); if (t0) setFocus(t0); }
+    }
     else if (dir === 'up' && !F.scope && z === 'view') { var t = $('#tabs .tab.on'); if (t) setFocus(t); }
-    else if (dir === 'down' && z === 'header') { var first = all.filter(function (e) { return zoneOf(e) === 'view'; })[0]; if (first) setFocus(first); }
+    else if (dir === 'down' && z === 'header') { var first = setNavOn() || all.filter(function (e) { return zoneOf(e) === 'view'; })[0]; if (first) setFocus(first); }
   }
 
   // ---- Router -----------------------------------------------------------------------------------
@@ -568,6 +577,8 @@
   }
   function back() {
     if (!$('#modal').classList.contains('hidden')) { closeModal(); return; }
+    // In the settings, Back first goes to the list of sections.
+    if (F.cur && zoneOf(F.cur) === 'setbody') { var sn = setNavOn(); if (sn) { setFocus(sn); return; } }
     // In the rows, Back first jumps up to the menu (and the rows back to the top).
     if (stack.length === 1 && F.cur && zoneOf(F.cur) === 'view') {
       var inner = $('#view .scroller > div'); if (inner) { inner._y = 0; inner.style.transform = 'translate3d(0,0,0)'; }
@@ -1561,6 +1572,7 @@
     }
 
     iptvSettings(inner);
+    diagPanel(inner);
     var ad = el('div', 'panel'); inner.appendChild(ad);
     ad.innerHTML = '<h3>Addons</h3><p>Add an addon by its URL (the …/manifest.json link), or log in above to bring yours across.</p>';
     var url = el('input'); url.type = 'url'; url.placeholder = 'https://…/manifest.json'; url.setAttribute('data-f', '');
@@ -1705,7 +1717,7 @@
   };
   // Settings: categories down the left (like the PC and phone), only the chosen one on the right.
   var SET_CATS = [['Look & themes', /^(Theme|Customise|Home rows)/], ['Stremio account', /^(Stremio account|Addons)/], ['Live TV', /^Live TV/],
-    ['Playback', /^Playback/], ['Remote & phone', /^Control from your phone/], ['Help', /^Help/], ['About', /^(Nexus TV|About)/]];
+    ['Playback', /^Playback/], ['Remote & phone', /^Control from your phone/], ['Help', /^(Help|This TV)/], ['About', /^(Nexus TV|About)/]];
   function settingsSidebar(v, sc, inner) {
     var panels = Array.prototype.slice.call(inner.children);
     panels.forEach(function (pn) {
@@ -2106,6 +2118,34 @@
     if (i >= 0) S.iptv.favs.splice(i, 1); else S.iptv.favs.push(c.key);
     saveIptv(); toast(i >= 0 ? 'Removed from favourites' : '★ Added ' + c.name + ' to favourites'); liveRefresh();
   }
+  // This TV: what it's running and how its connection is doing. Shown here only; nothing is sent
+  // anywhere unless you ask for help, or Eoin's support app asks this TV for it.
+  function diagPanel(inner) {
+    var d = el('div', 'panel'); inner.appendChild(d);
+    var ago = function (t) { if (!t) return 'not yet'; var m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; };
+    var lines = [
+      ['Nexus TV', 'v' + VERSION + (NXA ? ' (Fire TV app)' : window.NX_BUNDLED ? ' (installed app, came with v' + window.NX_BUNDLED + ')' : ' (TizenBrew)')],
+      ['TV', navigator.userAgent.replace(/.*(Tizen [\d.]+).*/, '$1').slice(0, 60) + ' · ' + window.screen.width + '×' + window.screen.height],
+      ['Internet', navigator.onLine ? 'Connected' : 'No connection'],
+      ['Stremio', S.auth.authKey ? 'Signed in' + (S.auth.email ? ' as ' + S.auth.email : '') + ' · synced ' + ago(S.lastSync) : 'Not signed in'],
+      ['Addons', S.addons.length + ' (' + S.addons.map(function (a) { return a.name; }).slice(0, 4).join(', ') + (S.addons.length > 4 ? '…' : '') + ')'],
+      ['Live TV', S.iptv && S.iptv.on ? (L.chans.length + ' channels from ' + S.iptv.lists.length + ' playlist' + (S.iptv.lists.length === 1 ? '' : 's')) : 'Off'],
+      ['Theme', (S.theme && S.theme.name) || 'Nexus'],
+      ['Saved for instant start', Object.keys(CC.map).length + ' rows'],
+      ['Problems this session', Sup.errors.length ? Sup.errors.length + ' (last: ' + Sup.errors[Sup.errors.length - 1].message.slice(0, 80) + ')' : 'None'],
+    ];
+    d.innerHTML = '<h3>This TV</h3>' + lines.map(function (l) { return '<p class="diag"><span>' + esc(l[0]) + '</span><b>' + esc(l[1]) + '</b></p>'; }).join('') +
+      '<p class="diag"><span>Connection speed</span><b id="dgSpeed">Not tested</b></p>' +
+      '<p style="margin-top:14px">Nothing here is sent anywhere unless you ask for help, or Eoin\'s support app asks this TV for it.</p>';
+    d.appendChild(button('Test connection speed', false, function () {
+      var out = $('#dgSpeed'); out.textContent = 'Testing…';
+      var t0 = Date.now(), url = 'https://raw.githubusercontent.com/Eoinknd16/NexusTV/main/app/app.js?t=' + t0;
+      fetch(url, { cache: 'no-store' }).then(function (r) { return r.arrayBuffer(); }).then(function (b) {
+        var sec = Math.max(0.05, (Date.now() - t0) / 1000), mbps = b.byteLength * 8 / sec / 1e6;
+        out.textContent = 'about ' + mbps.toFixed(1) + ' Mbit/s' + (mbps < 8 ? ' (slow for HD; 4K needs about 25)' : mbps < 25 ? ' (fine for HD, low for 4K)' : ' (good for 4K)');
+      }, function () { out.textContent = 'Couldn\'t reach the internet'; });
+    }));
+  }
   function iptvSettings(inner) {
     var lp = el('div', 'panel'); inner.appendChild(lp);
     lp.innerHTML = '<h3>Live TV (IPTV)</h3><p>Add your own M3U playlist link to get a Live TV tab with channels and a TV guide. A guide (XMLTV) link is optional; many playlists include one. Easiest: add it on your phone in Nexus › Movies & TV › Live TV and press <b>Send to TV</b>.</p>';
@@ -2218,7 +2258,7 @@
     if (!P.native || !P.ctx) return;
     P.native = false;
     var c = P.ctx, key = c.ep ? c.ep.id : c.item.id;
-    if (dur > 0) {
+    if (dur > 0 && !c.temp) {
       if (ended || pos >= dur * 0.9) markWatched([key]);
       S.progress[key] = { pos: pos, dur: dur, at: Date.now(), itemId: c.item.id, type: c.item.type, name: c.item.name, poster: c.item.poster, season: c.ep && c.ep.season, episode: c.ep && c.ep.episode };
       pushProgress(c, pos, dur);
@@ -2253,7 +2293,7 @@
     m.innerHTML = 'This source won\'t play on the TV (format or link problem).<br>Press <b>BACK</b> and try another source.';
   });
   function saveProgress(force) {
-    if (!P.on || !P.ctx || !video.duration || !isFinite(video.duration)) return;
+    if (!P.on || !P.ctx || P.ctx.temp || !video.duration || !isFinite(video.duration)) return;
     var c = P.ctx, key = c.ep ? c.ep.id : c.item.id;
     if (video.duration > 0 && video.currentTime >= video.duration * 0.9) markWatched([key]);
     S.progress[key] = { pos: video.currentTime, dur: video.duration, at: Date.now(), itemId: c.item.id, type: c.item.type, name: c.item.name, poster: c.item.poster, season: c.ep && c.ep.season, episode: c.ep && c.ep.episode };
@@ -2601,6 +2641,14 @@
   // "Play this on the TV" from a phone: the TV finds the sources itself (its own addons) and starts the
   // best playable one, or the exact link the phone picked. Episodes by id ("tt123:1:4").
   function playTitle(p) {
+    // A video link sent from the phone's share menu: play it as it is (not saved to Continue Watching).
+    if (p.url && !p.id) {
+      if (!/^https?:\/\//.test(String(p.url))) return Promise.reject(new Error('Not a link'));
+      if (P.on) stopPlayer(); if (L.cur) stopLive(); closeModal();
+      var nm = String(p.title || 'Video').slice(0, 120);
+      play({ url: String(p.url), item: { id: 'link', type: 'movie', name: nm }, ep: null, title: nm, temp: true });
+      return Promise.resolve('Playing ' + nm);
+    }
     var type = p.type || 'movie', id = String(p.id || ''), vid = p.videoId || id;
     if (!id) throw new Error('No title');
     return meta(type, id).then(function (m) {
@@ -2868,6 +2916,8 @@
       if (S.auth.authKey && !window.NX_SYNCED && Date.now() - t0 < 4000) return false;
       // A poster or picture has arrived, or the page has rows but no pictures (offline, empty library).
       var img = v.querySelector('img'); if (img && img.complete && img.naturalWidth) return true;
+      // Rows are on screen and their pictures are on the way: good enough after a moment.
+      if (v.querySelectorAll('img').length > 3 && Date.now() - t0 > 1500) return true;
       return v.querySelectorAll('[data-f]').length > 6 && Date.now() - t0 > 2500;
     }
     if (window.MutationObserver) {
