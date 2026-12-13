@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.3';
+  var VERSION = window.NX_CODE_VERSION || '0.7.4';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -243,7 +243,7 @@
   // ---- Theme options: every theme can be tuned (its own variants first, then the common ones) ----
   function swatch(label, hex) { return { label: label, swatch: hex, patch: { colors: { accent: hex } } }; }
   var COMMON_OPTIONS = [
-    { id: 'shell', label: 'How you browse', choices: [{ label: 'Nexus (full-screen art)', patch: { media: { shell: 'cinema' } } }, { label: 'Record crate', patch: { media: { shell: 'crate' } } }, { label: 'TV guide', patch: { media: { shell: 'guide' } } }, { label: 'Cover-flow', patch: { media: { shell: 'coverflow' } } }, { label: 'Magazine', patch: { media: { shell: 'magazine' } } }, { label: 'Constellation', patch: { media: { shell: 'constellation' } } }] },
+    { id: 'shell', label: 'How you browse', choices: [{ label: 'Nexus (full-screen art)', patch: { media: { shell: 'cinema' } } }, { label: 'Record crate', patch: { media: { shell: 'crate' } } }, { label: 'TV guide', patch: { media: { shell: 'guide' } } }, { label: 'Cover-flow', patch: { media: { shell: 'coverflow' } } }, { label: 'Magazine', patch: { media: { shell: 'magazine' } } }, { label: 'Constellation', patch: { media: { shell: 'constellation' } } }, { label: 'Every row (Classic)', patch: { media: { shell: '' } } }] },
     { id: 'accent', label: 'Highlight colour', choices: [swatch('Red', '#E50914'), swatch('Blue', '#3D8BFF'), swatch('Cyan', '#40E0FF'), swatch('Green', '#3DDC97'), swatch('Gold', '#D4AF37'), swatch('Pink', '#FF5CA8'), swatch('Purple', '#A06BFF'), swatch('White', '#F5F5F7')] },
     { id: 'layout', label: 'Top of the screen', choices: [{ label: 'Featured banner', patch: { media: { layout: 'hero' } } }, { label: 'Rows only', patch: { media: { layout: 'rows' } } }] },
     { id: 'cards', label: 'Cards', choices: [{ label: 'Posters', patch: { media: { cards: 'poster' } } }, { label: 'Wide artwork', patch: { media: { cards: 'landscape' } } }, { label: 'Compact', patch: { media: { cards: 'compact' } } }] },
@@ -2521,7 +2521,7 @@
 
   // ---- Start ------------------------------------------------------------------------------------
   // Six themes now. Nexus is the default; a TV still on a theme that was removed moves to Nexus.
-  var KEPT_THEMES = ['Nexus', 'Record-Crate', 'Late-Night-Guide', 'Holo-Deck', 'The-Weekly', 'Constellation'];
+  var KEPT_THEMES = ['Nexus', 'Classic', 'Crimson-Cinema', 'Crimson-Spotlight', 'Crimson-Channels', 'Record-Crate', 'Late-Night-Guide', 'Holo-Deck', 'The-Weekly', 'Constellation'];
   if (!S.theme || (S.theme.folder && KEPT_THEMES.indexOf(S.theme.folder) < 0)) setTheme(NEXUS_THEME);
   else applyTheme(S.theme);
   // Pick up changes to the theme you use (its author may have improved it).
