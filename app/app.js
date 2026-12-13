@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.0';
+  var VERSION = window.NX_CODE_VERSION || '0.7.1';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -1276,6 +1276,8 @@
       if (m.genres || m.genre) bits.push(esc((m.genres || m.genre).slice(0, 3).join(' · ')));
       left.appendChild(el('div', 'dmeta', bits.join('<span>·</span>')));
       left.appendChild(el('div', 'ddesc', esc(m.description || '')));
+      var crew = crewLine(m);
+      if (crew) left.appendChild(el('div', 'dcrew', esc(crew)));
       var btns = el('div', 'dbtns'); left.appendChild(btns);
       var eps = (m.videos || []).filter(function (x) { return x.season != null && (x.episode != null || x.number != null); });
       eps.forEach(function (x) { x.episode = x.episode != null ? x.episode : x.number; });
@@ -1285,6 +1287,8 @@
         var next = nextEpisode(m.id, eps);
         var pb = button((next.resume ? 'Resume ' : 'Play ') + 'S' + next.ep.season + ' E' + next.ep.episode, true, function () { openSources(m, next.ep); });
         pb.id = 'play'; btns.appendChild(pb);
+        btns.appendChild(button('Sources', false, function () { openSources(m, next.ep, true); }));
+        btns.appendChild(libButton(m));
         renderSeasons($('.dright', d), m, eps, next.ep.season);
       } else {
         var pr = S.progress[m.id];
@@ -1292,6 +1296,7 @@
         var at = pr && lb ? (pr.at > lb.at ? pr.pos : lb.pos) : pr ? pr.pos : lb ? lb.pos : 0;
         var pb2 = button(at > 60 ? 'Resume ' + fmt(at) : 'Play', true, function () { openSources(m, null); });
         pb2.id = 'play'; btns.appendChild(pb2);
+        btns.appendChild(libButton(m));
         renderSourcesInto($('.dright', d), m, null, true);
       }
       setFocus($('#play'));
@@ -1300,6 +1305,23 @@
       $('.dleft', d).innerHTML = '<div class="dtitle">' + esc(p.name || '') + '</div><div class="empty" style="margin:0">Couldn\'t load details for this title.</div>';
     });
   };
+  // Add to / remove from the Stremio library, straight from the title page.
+  function libButton(m) {
+    var inLib = function () { return S.library.some(function (l) { return l.id === m.id && l.inLibrary; }); };
+    var b = button(inLib() ? '✓ In your library' : '+ Add to library', false, function () {
+      if (!S.auth) { toast('Sign in to Stremio first (Settings › Stremio account)'); return; }
+      var on = !inLib(), now = new Date().toISOString();
+      var o = RAWLIB[m.id] || { _id: m.id, name: m.name, type: m.type || 'movie', poster: m.poster || '', posterShape: 'poster', _ctime: now, state: {}, behaviorHints: {} };
+      o.removed = !on; o.temp = false; o._mtime = now; RAWLIB[m.id] = o;
+      var l = S.library.filter(function (x) { return x.id === m.id; })[0];
+      if (!l) { l = { id: m.id, type: o.type, name: m.name, poster: m.poster, at: Date.now() }; S.library.push(l); }
+      l.inLibrary = on; save('library', S.library);
+      b.textContent = on ? '✓ In your library' : '+ Add to library';
+      toast(on ? 'Added to your library' : 'Removed from your library');
+      api('datastorePut', { authKey: S.auth.authKey, collection: 'libraryItem', changes: [o] }).catch(function (e) { report('stremio', 'Couldn\'t update the library: ' + e.message); });
+    });
+    return b;
+  }
   function button(label, primary, act) {
     var b = el('div', 'btn' + (primary ? ' primary' : ''), esc(label));
     b.setAttribute('data-f', ''); b.onclick = act; return b;
@@ -1337,7 +1359,9 @@
       r.setAttribute('data-f', '');
       var rel = e.released || e.firstAired;
       var date = rel ? (isFuture(rel) ? '<span class="soon">Airs ' + esc(fmtDate(rel)) + '</span>' : 'Aired ' + esc(fmtDate(rel))) : '';
-      r.innerHTML = '<img loading="lazy" src="' + esc(e.thumbnail || m.background || '') + '" onerror="this.style.visibility=\'hidden\'"><div><div class="t">' + e.episode + '. ' + esc(e.name || e.title || 'Episode ' + e.episode) + '</div><div class="d">' + date + '</div><div class="s">' + esc(e.overview || e.description || '') + '</div></div><div class="w">' + (watched ? '✓ Watched' : pr && pr.pos > 60 ? fmt(pr.pos) : '') + '</div>';
+      var pct = !watched && pr && pr.dur ? Math.min(100, Math.round(pr.pos / pr.dur * 100)) : 0;
+      r.innerHTML = '<div class="thumb"><img loading="lazy" src="' + esc(e.thumbnail || m.background || '') + '" onerror="this.style.visibility=\'hidden\'">' +
+        (watched ? '<i class="tick">✓</i>' : '') + (pct > 1 ? '<i class="pbar"><b style="width:' + pct + '%"></b></i>' : '') + '</div><div><div class="t">' + e.episode + '. ' + esc(e.name || e.title || 'Episode ' + e.episode) + '</div><div class="d">' + date + '</div><div class="s">' + esc(e.overview || e.description || '') + '</div></div><div class="w">' + (watched ? '✓ Watched' : pr && pr.pos > 60 ? fmt(pr.pos) : '') + '</div>';
       r.onclick = function () { openSources(m, e); };
       inner.appendChild(r);
     });
@@ -2115,10 +2139,61 @@
       case 39: case 417: seek(1); break;
       case 38: subsMenu(); break;
       case 40: showOsd(); break;
+      case 406: guidePanel(); break;
       case 413: stopPlayer(); break;
       default: return false;
     }
     return true;
+  }
+
+  // The Guide panel while watching (blue button): the same panel as on the PC, built for a remote.
+  function nextEpOf(ctx) {
+    var vids = ((ctx.item && ctx.item.videos) || []).filter(function (x) { return x.season != null && (x.episode != null || x.number != null); })
+      .map(function (x) { if (x.episode == null) x.episode = x.number; return x; })
+      .sort(function (a, b) { return ((a.season || 999) - (b.season || 999)) || (a.episode - b.episode); });
+    if (!ctx.ep) return null;
+    var i = -1; vids.forEach(function (x, j) { if (x.id === ctx.ep.id) i = j; });
+    return i >= 0 ? vids[i + 1] || null : null;
+  }
+  function guidePanel() {
+    var c = P.ctx; if (!c) return;
+    var d = el('div', 'dialog qpanel gpanel');
+    d.appendChild(el('h3', '', 'NEXUS'));
+    var tiles = el('div', 'gtiles'); d.appendChild(tiles);
+    var tracks = video.audioTracks && video.audioTracks.length > 1 ? video.audioTracks : null;
+    var nx = nextEpOf(c);
+    var curSub = (video.textTracks[0] && video.textTracks[0].mode === 'showing') ? (video.textTracks[0].label || 'On') : 'Off';
+    function tile(name, value, act) {
+      var t = el('div', 'gtile'); t.setAttribute('data-f', ''); t.innerHTML = '<b>' + esc(name) + '</b><span>' + esc(value) + '</span>';
+      t.onclick = act; tiles.appendChild(t);
+    }
+    tile('Subtitles', curSub, function () { closeModal(); subsMenu(); });
+    tile('Audio', tracks ? (tracks.length + ' tracks') : 'Default', function () {
+      if (!tracks) { toast('Only one audio track'); return; }
+      var on = 0; for (var i = 0; i < tracks.length; i++) if (tracks[i].enabled) on = i;
+      var next = (on + 1) % tracks.length; for (var j = 0; j < tracks.length; j++) tracks[j].enabled = j === next;
+      toast('Audio: ' + (tracks[next].label || tracks[next].language || 'track ' + (next + 1)));
+    });
+    tile('Next episode', nx ? 'S' + nx.season + ' E' + nx.episode : 'None', function () {
+      if (!nx) { toast('This is the last episode'); return; }
+      closeModal(); saveProgress(true); var m = c.item; stopPlayer(); openSources(m, nx);
+    });
+    tile('Episodes', c.ep ? 'Season ' + c.ep.season : 'Title page', function () { closeModal(); stopPlayer(); });
+    if (S.iptv && S.iptv.on) tile('Live TV', 'Channel guide', function () { closeModal(); stopPlayer(); S.tab = 'live'; save('tab', 'live'); stack = [{ view: 'home', params: {} }]; render(); });
+    tile('Picture', video.style.objectFit === 'cover' ? 'Fill screen' : 'Fit to screen', function () {
+      video.style.objectFit = video.style.objectFit === 'cover' ? 'contain' : 'cover';
+      toast(video.style.objectFit === 'cover' ? 'Filling the screen' : 'Fitting the screen'); closeModal();
+    });
+    var src = el('div', 'gsrc'); src.innerHTML = '<small>SOURCE · SAME AS LAST TIME IF IT CAN</small>'; d.appendChild(src);
+    src.appendChild(button('Change source', false, function () { closeModal(); var m = c.item, ep = c.ep; saveProgress(true); stopPlayer(); openSources(m, ep, true); }));
+    var help = button(Sup.help ? 'Help is on the way' : 'Something not working? Ask for help', true, function () {
+      closeModal();
+      if (!Sup.help) { Sup.help = { at: Date.now() }; Sup.helpSend = true; Sup.wake = true; slog('Asked for help while watching ' + c.title); }
+      toast('Help is on the way: Eoin has been told', 5000);
+    });
+    help.classList.add('help'); d.appendChild(help);
+    d.appendChild(el('div', 'ghint', 'BACK to close'));
+    showModal(d);
   }
 
   // Subtitles: OpenSubtitles v3 (SRT -> WebVTT blob).

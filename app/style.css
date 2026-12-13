@@ -569,3 +569,26 @@ body.playing #hints{display:none}
 .backdrop:after{background:linear-gradient(90deg,var(--bg) 22%,rgba(5,5,7,.7) 55%,rgba(5,5,7,.1)),linear-gradient(0deg,var(--bg),transparent 55%)}
 .dmeta{font-size:22px}
 .seasons .chip{font-size:20px}
+/* Title page, like the mockup: story on the left, episodes on the right */
+.dcontent{padding:40px 80px 40px;gap:56px}
+.dleft{width:780px;justify-content:center}
+.dcrew{font-size:21px;color:var(--muted);margin-top:14px}
+.dbtns{gap:16px;margin-top:30px}
+.dright{max-width:820px;margin-left:auto}
+.ep{gap:20px;padding:12px}
+.ep .thumb{position:relative;flex:0 0 auto;width:210px;height:118px;border-radius:12px;overflow:hidden;background:rgba(255,255,255,.06)}
+.ep .thumb img{width:100%;height:100%;border-radius:0}
+.ep.done .thumb img{opacity:.8}
+.ep .tick{position:absolute;right:8px;top:8px;width:30px;height:30px;border-radius:50%;background:#fff;color:#0a0a0d;font-style:normal;font-weight:900;font-size:18px;display:flex;align-items:center;justify-content:center}
+.ep .pbar{position:absolute;left:0;right:0;bottom:0;height:6px;background:rgba(255,255,255,.2)}
+.ep .pbar b{display:block;height:6px;background:var(--cyan)}
+.ep .t{font-size:24px;font-weight:700}
+.gpanel{width:620px}
+.gtiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.gtile{height:120px;border-radius:18px;background:rgba(255,255,255,.07);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center}
+.gtile b{font-size:22px}
+.gtile span{font-size:18px;color:var(--muted)}
+.gtile.focus{background:rgba(255,255,255,.16);box-shadow:0 0 0 4px var(--focus);outline:none}
+.gsrc{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.gsrc small{font-size:16px;font-weight:800;letter-spacing:3px;color:var(--muted)}
+.ghint{font-size:17px;color:var(--muted)}
