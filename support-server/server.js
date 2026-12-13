@@ -1,6 +1,7 @@
 // Nexus Support: lets Eoin see and fix the family's TV apps (Fire TV + Samsung) remotely.
-// TVs check in every minute (every 2s while you're "live" on one); you queue fixes, they
-// pick them up and report back. Plain Node, no dependencies, JSON file storage.
+// While Nexus is open a TV keeps one request waiting here (sending only its ID), so fixes reach it
+// at once; it sends data only when Eoin asks. Eoin's phone also keeps one request waiting, so a
+// "help" press reaches it at once. Plain Node, no dependencies, JSON file storage.
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -55,8 +56,11 @@ const trim = (arr, n) => (arr.length > n ? arr.slice(arr.length - n) : arr);
 
 // Long-poll: a TV with Nexus open waits here (up to 25s) and gets commands the moment they're queued.
 const waiters = new Map(); // deviceId -> { res, timer }
-function pending(d) { return d.commands.filter((c) => !c.sentAt || (!c.doneAt && now() - c.sentAt > 120_000)); }
+// Not yet sent, or sent but never answered (the connection it went down died): send again.
+function pending(d) { return d.commands.filter((c) => !c.sentAt || (!c.doneAt && now() - c.sentAt > 20_000)); }
 function deliver(d, res) {
+  // A dead connection would swallow the fixes: leave them queued for the TV's next request.
+  if (res.destroyed || res.writableEnded) return;
   const out = d.approved || (d.controllers || []).length ? pending(d) : [];
   out.forEach((c) => { c.sentAt = now(); });
   save();
@@ -74,10 +78,22 @@ function queue(d, type, payload, from) {
   return c;
 }
 
+// Eoin's phone waiting for "help" presses (long-poll, like the TVs).
+const admins = new Set(); // { res, since, timer }
+function helps(since) {
+  return Object.values(db.devices).filter((d) => d.helpAt > since && !d.helpDone).map((d) => ({ id: d.id, name: d.name, at: d.helpAt, note: d.helpNote || '' }));
+}
+function wakeAdmins() {
+  for (const a of [...admins]) { const h = helps(a.since); if (h.length) { admins.delete(a); clearTimeout(a.timer); send(a.res, 200, { helps: h, now: now() }); } }
+}
+// Connected = Nexus is open on that TV right now with a request waiting (fixes arrive at once).
+const connected = (d) => waiters.has(d.id) || now() - d.lastSeen < 35_000;
+
 // What the admin sees (never the device token).
 function view(d) {
   const { token, ...rest } = d;
-  return { ...rest, controllers: (d.controllers || []).map((c) => ({ name: c.name, createdAt: c.createdAt })), online: waiters.has(d.id) || now() - d.lastSeen < 60_000, live: d.liveUntil > now() };
+  const on = connected(d);
+  return { ...rest, controllers: (d.controllers || []).map((c) => ({ name: c.name, createdAt: c.createdAt })), online: on, connected: on, live: on, now: now() };
 }
 
 async function handle(req, res) {
@@ -115,7 +131,7 @@ async function handle(req, res) {
     if (Array.isArray(b.errors) && b.errors.length) d.errors = trim(d.errors.concat(b.errors.slice(0, 50).map((e) => ({ at: now(), ...e }))), 100);
     if (Array.isArray(b.logs) && b.logs.length) d.logs = trim(d.logs.concat(b.logs.slice(0, 500)), 600);
     // "Ask for help", pressed by someone at the TV: the one time a TV speaks up on its own.
-    if (b.help && typeof b.help === 'object') { d.helpAt = now(); d.helpNote = String(b.help.note || '').slice(0, 300); d.helpDone = false; }
+    if (b.help && typeof b.help === 'object') { d.helpAt = now(); d.helpNote = String(b.help.note || '').slice(0, 300); d.helpDone = false; wakeAdmins(); }
     if (b.helpCancel) d.helpDone = true;
     (b.results || []).forEach((r) => {
       const c = d.commands.find((x) => x.id === r.id);
@@ -133,6 +149,19 @@ async function handle(req, res) {
       return;
     }
     return deliver(d, res);
+  }
+
+  // "Ask for help" straight away (not waiting for the TV's next check-in).
+  if (p === '/api/device/help' && req.method === 'POST') {
+    const d = Object.values(db.devices).find((x) => safeEq(bearer(req), x.token));
+    if (!d) return send(res, 401, { error: 'hello first' });
+    const b = await body(req);
+    d.lastSeen = now();
+    if (b.cancel) d.helpDone = true;
+    else { d.helpAt = now(); d.helpNote = String(b.note || 'Asked for help on the TV').slice(0, 300); d.helpDone = false; }
+    if (b.status && typeof b.status === 'object') { d.status = b.status; d.statusAt = now(); d.version = b.status.version || d.version; }
+    save(); wakeAdmins();
+    return send(res, 200, { ok: true });
   }
 
   // ---- Pairing a phone with a TV: the TV shows a 6-digit code, the phone types it in. ----
@@ -192,6 +221,17 @@ async function handle(req, res) {
   if (p.startsWith('/api/admin/')) {
     if (!safeEq(bearer(req), ADMIN_KEY)) return send(res, 401, { error: 'Wrong admin key' });
     const parts = p.split('/').slice(3); // devices, :id, action
+    // Eoin's phone waits here for help requests (up to 25s), so they show up the moment they're made.
+    if (parts[0] === 'events' && req.method === 'GET') {
+      const since = +url.searchParams.get('since') || 0;
+      const h = helps(since);
+      if (h.length) return send(res, 200, { helps: h, now: now() });
+      const a = { res, since };
+      a.timer = setTimeout(() => { if (admins.delete(a)) send(res, 200, { helps: [], now: now() }); }, 25_000);
+      admins.add(a);
+      req.on('close', () => { if (admins.delete(a)) clearTimeout(a.timer); });
+      return;
+    }
     if (parts[0] === 'devices' && !parts[1] && req.method === 'GET') {
       return send(res, 200, Object.values(db.devices).sort((a, b) => b.lastSeen - a.lastSeen).map(view));
     }
@@ -203,7 +243,8 @@ async function handle(req, res) {
         const b = await body(req);
         if (typeof b.name === 'string') d.name = b.name.slice(0, 60);
         if (typeof b.notes === 'string') d.notes = b.notes.slice(0, 2000);
-        if (typeof b.approved === 'boolean') d.approved = b.approved;
+        if (typeof b.approved === 'boolean') { d.approved = b.approved; if (b.approved) wakeDevice(d); }
+        if (b.helpDone === true) d.helpDone = true;
         save(); return send(res, 200, view(d));
       }
       if (parts[2] === 'live' && req.method === 'POST') {
@@ -215,7 +256,8 @@ async function handle(req, res) {
       if (parts[2] === 'commands' && req.method === 'POST') {
         const b = await body(req);
         if (!COMMANDS.has(b.type)) return send(res, 400, { error: 'Unknown command' });
-        return send(res, 200, queue(d, b.type, b.payload, 'admin'));
+        const c = queue(d, b.type, b.payload, 'admin');
+        return send(res, 200, { ...c, connected: connected(d), approved: !!d.approved });
       }
       if (parts[2] === 'clear' && req.method === 'POST') { d.errors = []; d.logs = []; d.commands = d.commands.filter((c) => !c.doneAt); save(); return send(res, 200, view(d)); }
     }

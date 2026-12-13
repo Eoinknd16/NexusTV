@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.16';
+  var VERSION = window.NX_CODE_VERSION || '0.7.17';
   // Loading screen. The installed Samsung app keeps the page it was installed with (only this code
   // updates itself), so draw the loading screen here too if that page doesn't have it.
   (function () {
@@ -1837,7 +1837,8 @@
       b.style.margin = '0 12px 12px 0'; pl.appendChild(b);
     });
     var hp = el('div', 'panel'); inner.appendChild(hp);
-    hp.innerHTML = '<h3>Help</h3><p>Something not working? Ask for help and Eoin gets a message. He can look at this TV and fix it from his phone. Nothing is sent from this TV unless you ask.</p>';
+    hp.innerHTML = '<h3>Help</h3><p>Something not working? Ask for help and Eoin gets a message. He can look at this TV and fix it from his phone. Nothing is sent from this TV unless you ask.</p>' +
+      '<p class="supstate">' + ((Sup.okAt && Date.now() - Sup.okAt < 70000) ? '● Connected: Eoin can reach this TV' : (Sup.fails ? '○ Can\'t reach Eoin\'s server right now (check the internet)' : '○ Connecting…')) + '</p>';
     hp.appendChild(button(Sup.help ? 'Help is on the way' : 'Ask for help', true, function () { go('help'); }));
     var ab = el('div', 'panel'); inner.appendChild(ab);
     ab.innerHTML = '<h3>About</h3><p>Nexus TV ' + VERSION + ' for Samsung (TizenBrew). It updates itself: new versions load automatically from GitHub.</p>';
@@ -1871,16 +1872,16 @@
     });
     show(S.setCat || 0);
   }
-  // Help: what someone at the TV sees after asking. The request goes out with the next support check.
+  // Help: what someone at the TV sees after asking. The request goes straight to Eoin's phone.
   VIEWS.help = function (v) {
-    if (!Sup.help) { Sup.help = { at: Date.now() }; Sup.helpSend = true; Sup.wake = true; slog('Asked for help'); }
+    askHelp('Asked for help on the TV');
     var t = new Date(Sup.help.at), hh = (t.getHours() < 10 ? '0' : '') + t.getHours() + ':' + (t.getMinutes() < 10 ? '0' : '') + t.getMinutes();
     var h = el('div', 'helpview');
     h.innerHTML = '<div class="hi">?</div><h2>Help is on the way</h2><p>Eoin has been sent a message. He can look at this TV and fix it from his phone. You don\'t need to do anything else.</p>' +
-      '<div class="state"><i></i>Waiting for Eoin · asked at ' + hh + '</div>';
+      '<div class="state"><i></i>' + (Sup.help.sent ? 'Eoin has been told · asked at ' + hh : 'Sending to Eoin… (asked at ' + hh + ')') + '</div>';
     var row = el('div', 'dbtns');
     row.appendChild(button('Back to what I was watching', true, function () { back(); }));
-    row.appendChild(button('Cancel the request', false, function () { Sup.help = null; Sup.helpCancel = true; Sup.wake = true; toast('Request cancelled'); back(); }));
+    row.appendChild(button('Cancel the request', false, function () { cancelHelp(); toast('Request cancelled'); back(); }));
     h.appendChild(row); v.appendChild(h);
     setTimeout(function () { setFocus(row.firstChild); }, 60);
   };
@@ -2699,8 +2700,8 @@
     src.appendChild(button('Change source', false, function () { closeModal(); var m = c.item, ep = c.ep; saveProgress(true); stopPlayer(); openSources(m, ep, true); }));
     var help = button(Sup.help ? 'Help is on the way' : 'Something not working? Ask for help', true, function () {
       closeModal();
-      if (!Sup.help) { Sup.help = { at: Date.now() }; Sup.helpSend = true; Sup.wake = true; slog('Asked for help while watching ' + c.title); }
-      toast('Help is on the way: Eoin has been told', 5000);
+      askHelp('Asked for help while watching ' + c.title);
+      toast('Asking Eoin for help…', 4000);
     });
     help.classList.add('help'); d.appendChild(help);
     d.appendChild(el('div', 'ghint', 'BACK to close'));
@@ -2807,9 +2808,34 @@
     };
     return st;
   }
-  function supPost(path, body, token) {
-    return fetch(SUPPORT + path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}), body: JSON.stringify(body) })
+  // Every request gives up after a while: a connection that died quietly (wifi blip, router) would
+  // otherwise leave the TV waiting forever and deaf to Eoin until the app was reopened.
+  function supPost(path, body, token, ms) {
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var req = fetch(SUPPORT + path, { method: 'POST', signal: ctl ? ctl.signal : undefined, headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}), body: JSON.stringify(body) })
       .then(function (r) { if (!r.ok) { var e = new Error('HTTP ' + r.status); e.code = r.status; throw e; } return r.json(); });
+    var timer;
+    var limit = new Promise(function (_, reject) { timer = setTimeout(function () { if (ctl) ctl.abort(); reject(new Error('timed out')); }, ms || 15000); });
+    return Promise.race([req, limit]).then(function (v) { clearTimeout(timer); return v; }, function (e) { clearTimeout(timer); throw e; });
+  }
+  // "Ask for help": straight to Eoin's phone; if the server can't be reached, it goes with the next check-in.
+  function askHelp(note) {
+    if (Sup.help) return;
+    Sup.help = { at: Date.now(), sent: false }; slog(note);
+    supHello().then(function (token) { return supPost('/api/device/help', { note: note, status: supStatus() }, token); })
+      .then(function () {
+        if (!Sup.help) return; Sup.help.sent = true;
+        toast('Eoin has been told. He can fix this TV from his phone.', 6000);
+        if ((stack[stack.length - 1] || {}).view === 'help') render(true);
+      }, function (e) {
+        Sup.helpSend = true; Sup.wake = true; slog('Help request failed: ' + e.message);
+        toast('Couldn\'t reach Eoin\'s server just now. It will keep trying while Nexus is open.', 7000);
+      });
+  }
+  function cancelHelp() {
+    Sup.help = null; Sup.helpSend = false;
+    supHello().then(function (token) { return supPost('/api/device/help', { cancel: true }, token); })
+      .catch(function () { Sup.helpCancel = true; Sup.wake = true; });
   }
   function supHello() {
     if (!Sup.sup.id) { Sup.sup.id = 'tz-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); save('sup', Sup.sup); }
@@ -2831,9 +2857,10 @@
       if (results.length) body.results = results;
       if (logs.length) body.logs = logs;
       // Someone pressed "Ask for help": say so, with what the TV is doing so Eoin can see straight away.
-      if (Sup.helpSend) { Sup.helpSend = false; body.help = { note: 'Asked for help on the TV' }; body.status = supStatus(); }
+      if (Sup.helpSend) { Sup.helpSend = false; body.help = { note: 'Asked for help on the TV' }; body.status = supStatus(); if (Sup.help) Sup.help.sent = true; }
       if (Sup.helpCancel) { Sup.helpCancel = false; body.helpCancel = true; }
-      return supPost('/api/device/wait', body, token)
+      Sup.lastTry = Date.now();
+      return supPost('/api/device/wait', body, token, 40000)
         .catch(function (e) { Sup.errors = errors.concat(Sup.errors); Sup.results = results.concat(Sup.results); if (sendStatus) Sup.wantStatus = true; if (e.code === 401) { delete Sup.sup.token; save('sup', Sup.sup); } throw e; });
     }).then(function (j) {
       var after = null;
@@ -2855,10 +2882,10 @@
     // Nothing at all while the app isn't on screen.
     if (document.hidden) { setTimeout(supLoop, 2000); return; }
     // The server holds each request open until there's something to do, so this loops straight away.
-    supBeat().then(function () { Sup.fails = 0; setTimeout(supLoop, 50); }, function (e) {
+    supBeat().then(function () { Sup.fails = 0; Sup.okAt = Date.now(); setTimeout(supLoop, 50); }, function (e) {
       Sup.fails = (Sup.fails || 0) + 1;
       slog('Support connection failed: ' + e.message);
-      wait(Math.min(120000, 5000 * Sup.fails));
+      wait(e.message === 'timed out' && Sup.fails < 3 ? 500 : Math.min(60000, 5000 * Sup.fails));
     });
     function wait(ms) {
       var waited = 0;
@@ -2946,7 +2973,12 @@
       case 'playTitle': return playTitle(p);
       case 'message':
         if (p.pairedOk) { toast(p.text, 6000); if (stack[stack.length - 1].view === 'settings') render(true); return 'Shown'; }
-        modal('Message from Eoin', p.text || '', [{ label: 'OK', primary: true, act: closeModal }]); return 'Shown';
+        // Several at once (sent while the TV was off): show them all in one box, not one over another.
+        var open = $('#modal .dialog.eoinmsg');
+        if (open) { open.insertBefore(el('p', '', p.text || ''), open.querySelector('.opts')); return 'Shown'; }
+        modal('Message from Eoin', p.text || '', [{ label: 'OK', primary: true, act: closeModal }]);
+        var md = $('#modal .dialog'); if (md) md.classList.add('eoinmsg');
+        return 'Shown';
       case 'resync': if (!S.auth.authKey) throw new Error('Not logged in to Stremio'); return sync().then(function () { render(true); return 'Synced: ' + S.addons.length + ' addons'; });
       case 'addAddon': {
         var u = base(p.url || '');
