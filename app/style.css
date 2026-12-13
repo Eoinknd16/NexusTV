@@ -592,3 +592,8 @@ body.playing #hints{display:none}
 .gsrc{display:flex;flex-direction:column;gap:10px;margin-top:10px}
 .gsrc small{font-size:16px;font-weight:800;letter-spacing:3px;color:var(--muted)}
 .ghint{font-size:17px;color:var(--muted)}
+/* Theme tweaks agreed with the six-theme set */
+.r-s span{background:rgba(0,0,0,.55);padding:3px 5px;border-radius:4px;font-size:14px}
+.k-star span{color:rgba(220,220,255,.85)}
+body.fx-frame .card.focus:after{border-width:6px}
+body.fx-frame .tab.on{background:#141414;color:#F4EEE2}

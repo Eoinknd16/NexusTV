@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.1';
+  var VERSION = window.NX_CODE_VERSION || '0.7.2';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -1254,6 +1254,19 @@
         if (cont.length) row(inner, d.title, function () { return cont; }, o);
       } else row(inner, d.title, d.load, o);
     });
+    // Late Night Guide: your real Live TV channels sit in the same grid, as the first rows.
+    if (guide && S.iptv && S.iptv.on && L.chans && L.chans.length && (S.theme.media || {}).liveChannels !== false) {
+      var liveRow = function () {
+        return liveShown().slice(0, 24).map(function (c) {
+          var nn = nowNext(c), now = nn[0];
+          return { meta: { id: 'live:' + c.key, type: 'live', name: (c.num ? c.num + ' · ' : '') + c.name, poster: c.logo || '', description: now ? 'Now: ' + now.title : '' },
+            opts: { onclick: function () { livePlay(c, 'full'); } } };
+        });
+      };
+      var first = $('.peekspace', inner) ? $('.peekspace', inner).nextSibling : inner.firstChild;
+      var holder = el('div'); inner.insertBefore(holder, first);
+      row(holder, 'Live now', liveRow, { variant: 'guide', ch: 'LIVE' });
+    }
     if (guide) inner.insertBefore(guideTimes(), $('.peekspace', inner) ? $('.peekspace', inner).nextSibling : inner.firstChild);
   };
 
