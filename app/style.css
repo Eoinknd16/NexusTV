@@ -626,3 +626,8 @@ body.fx-frame .tab.on{background:#141414;color:#F4EEE2}
 .sv-mark{position:absolute;left:90px;top:70px;width:40px;height:40px;border-radius:50%;background:conic-gradient(var(--cyan),var(--mag),var(--cyan));opacity:.6}
 .sv-mark:after{content:"";position:absolute;left:7px;top:7px;width:26px;height:26px;border-radius:50%;background:var(--bg)}
 @keyframes svDrift{from{transform:scale(1.06) translate(0,0)}to{transform:scale(1.12) translate(-30px,-18px)}}
+
+/* ---- This TV (diagnostics) ---- */
+.panel p.diag{display:flex;gap:24px;margin:6px 0;font-size:24px}
+.panel p.diag span{width:320px;flex:0 0 auto;color:var(--muted)}
+.panel p.diag b{font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
