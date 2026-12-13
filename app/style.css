@@ -306,6 +306,9 @@ body.shell-cinema #stars{visibility:hidden}
 .cbg.on{opacity:1}
 .cshade{position:absolute;inset:0;background:linear-gradient(0deg,var(--bg) 6%,rgba(0,0,0,.6) 36%,rgba(0,0,0,0) 62%),linear-gradient(90deg,rgba(0,0,0,.78) 0%,rgba(0,0,0,0) 58%)}
 .cin.center .cshade{background:radial-gradient(ellipse at 50% 38%,rgba(0,0,0,0),rgba(0,0,0,.45) 65%),linear-gradient(0deg,var(--bg) 8%,rgba(0,0,0,.45) 40%,rgba(0,0,0,0) 66%)}
+/* Lite: no artwork, just the theme's background colour (black unless changed), so it's quicker. */
+.cin.noart{background:var(--bg)}
+.cin.noart .cbg,.cin.noart .cshade{display:none}
 .cinfo{position:absolute;left:84px;bottom:400px;width:980px}
 .cin.center .cinfo{left:0;right:0;width:auto;text-align:center;display:flex;flex-direction:column;align-items:center;bottom:470px}
 .cin.tall .cinfo{bottom:470px}
