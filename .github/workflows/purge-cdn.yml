@@ -12,7 +12,24 @@ on:
 jobs:
   purge:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
+      - uses: actions/checkout@v4
+      - name: Keep package.json on the app's version
+        # TizenBrew goes by package.json's version; it must match app/version.json or TVs stay on the old one.
+        run: |
+          v=$(python3 -c "import json;print(json.load(open('app/version.json'))['version'])")
+          cur=$(python3 -c "import json;print(json.load(open('package.json'))['version'])")
+          if [ "$v" != "$cur" ]; then
+            python3 - "$v" <<'PY'
+          import json, sys
+          p = json.load(open('package.json')); p['version'] = sys.argv[1]
+          open('package.json', 'w').write(json.dumps(p, indent=2) + '\n')
+          PY
+            git config user.name "github-actions[bot]"; git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+            git commit -am "package.json version $v [skip ci]" && git push
+          fi
       - name: Purge jsDelivr
         run: |
           for ref in "" "@main" "@latest"; do
