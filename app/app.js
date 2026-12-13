@@ -6,7 +6,12 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.4';
+  var VERSION = window.NX_CODE_VERSION || '0.7.5';
+  // Fire TV: this same app runs inside the Nexus Fire TV shell, which plays video natively and updates the code.
+  var NXA = window.NXAndroid || null;
+  if (NXA && !window.NX_UPDATE) window.NX_UPDATE = function (applyNow) {
+    return new Promise(function (res, rej) { window.__nxUpd = { res: res, rej: rej }; NXA.update(!!applyNow); });
+  };
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -521,7 +526,7 @@
     if (stack.length > 1) { stack.pop(); render(true); return; }
     if (S.tab !== 'movie') { S.tab = 'movie'; save('tab', 'movie'); render(); return; }
     // Root: ask TizenBrew/Tizen to exit.
-    modal('Exit Nexus TV?', '', [{ label: 'Exit', primary: true, act: function () { try { tizen.application.getCurrentApplication().exit(); } catch (e) { window.close(); } } }, { label: 'Stay', act: closeModal }]);
+    modal('Exit Nexus TV?', '', [{ label: 'Exit', primary: true, act: function () { if (NXA) { NXA.exit(); return; } try { tizen.application.getCurrentApplication().exit(); } catch (e) { window.close(); } } }, { label: 'Stay', act: closeModal }]);
   }
   var renderSeq = 0, pendingFocus = null;
   function render(restore) {
@@ -1829,6 +1834,14 @@
   // The preview window and full screen share the one video player.
   function livePlay(c, mode) {
     if (!c) return;
+    if (NXA) {
+      // Fire TV: no little preview (the web view can't play most streams); full screen goes to the shell's player.
+      L.cur = c; S.iptv.last = c.key; saveIptv();
+      if (mode !== 'full') return;
+      L.full = true; L.native = true;
+      NXA.play(JSON.stringify({ url: c.url, title: (c.num ? c.num + '  ' : '') + c.name, start: 0, live: true }));
+      return;
+    }
     if (P.on) { video.pause(); P.on = false; clearInterval(P.saveTimer); }
     var pl = $('#player');
     if (!L.cur || L.cur.key !== c.key) {
@@ -2075,6 +2088,7 @@
   var P = { on: false, ctx: null, osdTimer: 0, saveTimer: 0, seekAcc: 0, seekTimer: 0 };
   var video = $('#video');
   function play(ctx) {
+    if (NXA) return playNative(ctx);
     stopLive();
     $('#player').classList.remove('live', 'mini');
     P.ctx = ctx; P.on = true;
@@ -2096,6 +2110,41 @@
     loadSubs(ctx);
     clearInterval(P.saveTimer); P.saveTimer = setInterval(saveProgress, 5000);
   }
+  // Fire TV: the shell's own player (ExoPlayer) plays far more formats than the web view.
+  function playNative(ctx) {
+    stopLive();
+    var key = ctx.ep ? ctx.ep.id : ctx.item.id;
+    var pr = S.progress[key];
+    var lib = S.library.filter(function (l) { return l.id === ctx.item.id && (l.videoId || l.id) === key; })[0];
+    var resumeAt = pr && pr.pos > 60 && pr.dur && pr.pos < pr.dur * 0.94 ? pr.pos : lib && lib.pos > 60 && lib.pos < lib.dur * 0.94 ? lib.pos : 0;
+    P.ctx = ctx; P.native = true;
+    slog('Playing ' + ctx.title + ' (Fire TV player) from ' + String(ctx.url).replace(/^https?:\/\/([^/]+).*/, '$1'));
+    NXA.play(JSON.stringify({ url: ctx.url, title: ctx.title, start: resumeAt || 0, live: false }));
+  }
+  // Called by the shell when its player closes: position and length in seconds.
+  window.NX_nativeDone = function (pos, dur, ended, step) {
+    if (L.native) {
+      L.native = false;
+      if (step) { liveStep(step); return; }
+      stopLive(); render(true); return;
+    }
+    if (!P.native || !P.ctx) return;
+    P.native = false;
+    var c = P.ctx, key = c.ep ? c.ep.id : c.item.id;
+    if (dur > 0) {
+      if (ended || pos >= dur * 0.9) markWatched([key]);
+      S.progress[key] = { pos: pos, dur: dur, at: Date.now(), itemId: c.item.id, type: c.item.type, name: c.item.name, poster: c.item.poster, season: c.ep && c.ep.season, episode: c.ep && c.ep.episode };
+      pushProgress(c, pos, dur);
+      save('progress', S.progress);
+    }
+    if (!ended || dur <= 0) { render(true); return; }
+    // Finished an episode: offer the next one like the web player does.
+    var nx = typeof nextEpOf === 'function' ? nextEpOf(c) : null;
+    render(true);
+    if (nx) toast('Up next: ' + (nx.title || nx.name || 'next episode'), 4000);
+  };
+  window.NX_updateDone = function (ok, msg) { var u = window.__nxUpd; window.__nxUpd = null; if (u) { if (ok) u.res(msg); else u.rej(new Error(msg)); } };
+
   video.addEventListener('playing', function () { $('#spinner').classList.add('hidden'); });
   video.addEventListener('waiting', function () { $('#spinner').classList.remove('hidden'); });
   video.addEventListener('timeupdate', updateOsd);

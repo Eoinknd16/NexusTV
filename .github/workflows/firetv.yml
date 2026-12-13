@@ -57,6 +57,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         if: steps.ver.outputs.build == 'true'
 
+      - uses: actions/checkout@v4
+        if: steps.ver.outputs.build == 'true'
+        with:
+          path: self
+
+      # Fire TV runs the Samsung app (this repo's app/): bundle the newest copy into the APK.
+      - name: Bundle the Nexus TV app
+        if: steps.ver.outputs.build == 'true'
+        run: |
+          mkdir -p src/app/src/tv/assets/web
+          cp self/app/index.html self/app/app.js self/app/style.css self/app/version.json src/app/src/tv/assets/web/
+
       - name: Build Fire TV APK
         if: steps.ver.outputs.build == 'true'
         working-directory: src
@@ -69,11 +81,6 @@ jobs:
           cp app/build/outputs/apk/tv/release/*.apk "../nexustv-$TAG-tv.apk"
           # Same file under a fixed name, so clashpointgames.com can always link the newest one.
           cp app/build/outputs/apk/tv/release/*.apk "../Nexus-FireTV.apk"
-
-      - uses: actions/checkout@v4
-        if: steps.ver.outputs.build == 'true'
-        with:
-          path: self
 
       # The Samsung app rides along on every release, so "latest" always has both.
       - name: Build Samsung app
@@ -88,7 +95,7 @@ jobs:
           name: Nexus TV (Fire TV) ${{ steps.ver.outputs.src }}
           body: |
             Fire TV build of Nexus ${{ steps.ver.outputs.src }}, built from ${{ env.SOURCE_REPO }}@${{ steps.ver.outputs.src }}.
-            Fire TV: install `nexustv-${{ steps.ver.outputs.src }}-tv.apk`; after that it updates itself from here.
+            Fire TV: install `Nexus-FireTV.apk` (Downloader: clashpointgames.com/tv). It runs the same app as the Samsung TV and keeps that up to date by itself.
             Samsung TV: install with TizenBrew Installer › install from GitHub › `Eoinknd16/NexusTV` (uses `NexusTV.wgt`); it keeps itself up to date.
           files: |
             nexustv-${{ steps.ver.outputs.src }}-tv.apk
