@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.9';
+  var VERSION = window.NX_CODE_VERSION || '0.7.10';
   // Fire TV: this same app runs inside the Nexus Fire TV shell, which plays video natively and updates the code.
   var NXA = window.NXAndroid || null;
   // The layout is 1920x1080; Fire TV's web view is usually 960x540 (or other sizes): scale it to fill the screen.
@@ -1848,7 +1848,20 @@
     if (g === 'all') return L.chans;
     return L.chans.filter(function (c) { return c.group === g; });
   }
-  function liveRefresh() { var t = stack[stack.length - 1]; if (t && t.view === 'home' && S.tab === 'live' && !L.full) { var f = F.cur && !F.cur.dataset.auto && F.cur.id; render(); if (f && document.getElementById(f)) setFocus(document.getElementById(f)); } }
+  // Redraw the guide in place: build the new one off-screen and swap it in, with no page fade and no
+  // blank frame (re-rendering the whole page on every press made the screen flash black).
+  function liveRefresh() {
+    var t = stack[stack.length - 1];
+    if (!(t && t.view === 'home' && S.tab === 'live' && !L.full)) return;
+    var v = $('#view'), old = v && $('.lv', v);
+    if (!old) { var f0 = F.cur && !F.cur.dataset.auto && F.cur.id; render(); if (f0 && document.getElementById(f0)) setFocus(document.getElementById(f0)); return; }
+    var f = F.cur && F.cur.id;
+    var tmp = el('div'); liveView(tmp);
+    var fresh = $('.lv', tmp); if (!fresh) return;
+    v.replaceChild(fresh, old);
+    var want = f && document.getElementById(f);
+    if (want) setFocus(want, true);
+  }
 
   // The preview window and full screen share the one video player.
   function livePlay(c, mode) {
@@ -1864,6 +1877,7 @@
     if (P.on) { video.pause(); P.on = false; clearInterval(P.saveTimer); }
     var pl = $('#player');
     if (!L.cur || L.cur.key !== c.key) {
+      if (L.cur) L.prev = L.cur.key; // for flipping back
       L.cur = c; S.iptv.last = c.key; saveIptv();
       $('#playerMsg').classList.add('hidden'); $('#spinner').classList.remove('hidden');
       Array.prototype.slice.call(video.querySelectorAll('track')).forEach(function (t) { t.remove(); });
@@ -1907,7 +1921,7 @@
     b.innerHTML = '<div class="num">' + c.num + '</div><div class="logo">' + (c.logo ? '<img src="' + esc(c.logo) + '">' : esc(c.name.slice(0, 3))) + '</div>' +
       '<div class="txt"><div class="ch">' + (fav ? '★ ' : '') + esc(c.name) + ' · ' + esc(c.group) + '</div><div class="ti">' + esc(cur ? cur.title : 'Live') + '</div>' +
       (cur ? '<div class="pr"><span>' + hhmm(cur.s) + '</span><i><b style="width:' + Math.min(100, (now - cur.s) / (cur.e - cur.s) * 100) + '%"></b></i><span>' + hhmm(cur.e) + '</span></div>' : '') +
-      (nx ? '<div class="nx">Next  ' + hhmm(nx.s) + '  ' + esc(nx.title) + '</div>' : '') + '</div><div class="clk">' + hhmm(now) + '<small>▲▼ channels · OK info · BACK guide</small></div>';
+      (nx ? '<div class="nx">Next  ' + hhmm(nx.s) + '  ' + esc(nx.title) + '</div>' : '') + '</div><div class="clk">' + hhmm(now) + '<small>▲▼ channels · OK info · MENU favourite · BACK guide</small></div>';
     b.classList.add('on'); clearTimeout(L.bt); L.bt = setTimeout(function () { b.classList.remove('on'); }, 5000);
   }
   function liveKey(k) {
@@ -1918,8 +1932,19 @@
       case 13: case 457: case 37: case 39: liveBanner(); return true;
       case 10190: if (L.prev) { var p = L.chans.filter(function (c) { return c.key === L.prev; })[0]; L.prev = L.cur && L.cur.key; if (p) livePlay(p, 'full'); } return true;
       case 10252: case 19: case 415: if (video.paused) video.play(); else video.pause(); return true;
+      case 406: liveMenu(); return true;
     }
     return false;
+  }
+  // MENU while watching a channel: favourite it, or flip back to the last one.
+  function liveMenu() {
+    var c = L.cur; if (!c) return;
+    var fav = S.iptv.favs.indexOf(c.key) >= 0, pc = L.prev && L.chans.filter(function (x) { return x.key === L.prev; })[0];
+    var opts = [{ label: fav ? 'Remove ' + c.name + ' from favourites' : '★ Add ' + c.name + ' to favourites', act: function () { closeModal(); favToggle(c); liveBanner(); } }];
+    if (pc) opts.push({ label: 'Back to ' + pc.name, act: function () { closeModal(); livePlay(pc, 'full'); } });
+    opts.push({ label: 'Sleep timer' + (P.sleepAt ? ' (' + sleepLabel() + ')' : ''), act: function () { closeModal(); sleepMenu(); } });
+    opts.push({ label: 'Close', act: function () { closeModal(); } });
+    modal(c.num + '  ' + c.name, 'Tip: press BACK twice quickly to flip back to the last channel.', opts);
   }
   function liveDigit(d) {
     L.digits = (L.digits + d).slice(-4);
@@ -1966,7 +1991,7 @@
         '<div class="lv-ti">' + esc(sel ? sel.title : 'No guide info') + '</div>' +
         (sel ? '<div class="lv-tm">' + hhmm(sel.s) + ' – ' + hhmm(sel.e) + (sel.cat ? ' · ' + esc(sel.cat) : '') + (sel.s > now ? ' · starts in ' + Math.round((sel.s - now) / 60000) + ' min' : '') + '</div>' +
           (now >= sel.s && now < sel.e ? '<div class="lv-pg"><b style="width:' + ((now - sel.s) / (sel.e - sel.s) * 100) + '%"></b></div>' : '') + '<div class="lv-ds">' + esc(sel.desc || '') + '</div>' : '') +
-        '<div class="lv-hint">OK watch · ▲▼ channels · ◀▶ guide · ' + 'yellow ★ ' + (fav ? 'unfavourite' : 'favourite') + ' · 0-9 channel number</div></div>' +
+        '<div class="lv-hint">OK watch · ▲▼ channels · ◀▶ guide · ' + 'yellow or ▶‖ ★ ' + (fav ? 'unfavourite' : 'favourite') + ' · 0-9 channel number</div></div>' +
         '<div class="lv-prev" id="lv-prev"><span>' + (L.cur && L.cur.key === c.key ? '' : 'Preview') + '</span></div>';
     }
 
@@ -1977,7 +2002,7 @@
     var curG = L.group || (S.iptv.favs.length ? 'fav' : 'all');
     groups.slice(0, 40).forEach(function (g, i) {
       var t = el('div', 'lv-g' + (g[0] === curG ? ' on' : ''), esc(g[1])); t.setAttribute('data-f', ''); t.id = 'lvg-' + i;
-      t.onclick = function () { L.group = g[0]; L.row = 0; render(); var gr = $('#lv-grid'); if (gr) setFocus(gr); schedulePreview(); };
+      t.onclick = function () { L.group = g[0]; L.row = 0; liveRefresh(); var gr = $('#lv-grid'); if (gr) setFocus(gr); schedulePreview(); };
       gs.appendChild(t);
     });
     if (L.loading) gw.appendChild(el('div', 'lv-load', 'Updating…'));
@@ -2019,7 +2044,7 @@
         if (sp && sp.s > now) { toast(sp.title + ' starts at ' + hhmm(sp.s)); return true; }
         L.prev = L.cur && L.cur.key; L.t = now; livePlay(cc, 'full'); return true;
       }
-      else if (k === 403 || k === 405) { favToggle(cc); return true; }
+      else if (k === 403 || k === 405 || k === 10252) { favToggle(cc); return true; }
       else return false;
       liveRefresh(); schedulePreview(); return true;
     };
@@ -2658,7 +2683,9 @@
     if (k === 10009 || k === 27 || (k === 8 && !inInput)) {
       e.preventDefault();
       if (inInput) { document.activeElement.blur(); return; }
-      if (L.full && $('#modal').classList.contains('hidden')) { liveMini(); return; }
+      if (L.full && $('#modal').classList.contains('hidden')) { L.backAt = Date.now(); liveMini(); return; }
+      // BACK twice quickly from a channel: straight back to the channel you were on before it.
+      if (L.mini && L.prev && Date.now() - (L.backAt || 0) < 700 && $('#modal').classList.contains('hidden')) { L.backAt = 0; var pc = L.chans.filter(function (x) { return x.key === L.prev; })[0]; if (pc) { livePlay(pc, 'full'); toast('Back to ' + pc.name); return; } }
       if (P.on && $('#modal').classList.contains('hidden')) { stopPlayer(); return; }
       if (L.mini && stack.length === 1 && F.cur && F.cur.id === 'lv-grid') { stopLive(); var lt = $('#lv-prev span'); if (lt) lt.textContent = 'Preview'; }
       back(); return;
