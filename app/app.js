@@ -6,7 +6,25 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.11';
+  var VERSION = window.NX_CODE_VERSION || '0.7.12';
+  // Loading screen. The installed Samsung app keeps the page it was installed with (only this code
+  // updates itself), so draw the loading screen here too if that page doesn't have it.
+  (function () {
+    if (document.getElementById('splash') || !document.body) return;
+    var css = '#splash{position:fixed;left:0;top:0;width:1920px;height:1080px;z-index:9999;background:var(--sp-bg,#050507);display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:"Samsung One",Roboto,Arial,sans-serif;transition:opacity .45s ease}#splash.out{opacity:0}' +
+      '#splash .sp-ring{width:132px;height:132px;border-radius:50%;background:conic-gradient(var(--sp-a,#E50914),var(--sp-b,#7A5CFF),var(--sp-a,#E50914));position:relative;animation:sp-spin 2.4s linear infinite}' +
+      '#splash .sp-ring:after{content:"";position:absolute;left:22px;top:22px;width:88px;height:88px;border-radius:50%;background:var(--sp-bg,#050507)}' +
+      '#splash .sp-word{margin-top:44px;font-size:56px;font-weight:800;letter-spacing:22px;padding-left:22px;color:#fff}' +
+      '#splash .sp-bar{margin-top:40px;width:360px;height:3px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}' +
+      '#splash .sp-bar i{display:block;width:40%;height:100%;border-radius:2px;background:var(--sp-a,#E50914);animation:sp-run 1.3s ease-in-out infinite}' +
+      '#splash .sp-ver{position:absolute;bottom:48px;font-size:20px;letter-spacing:4px;color:rgba(255,255,255,.35)}' +
+      '@keyframes sp-spin{to{transform:rotate(360deg)}}@keyframes sp-run{from{transform:translateX(-100%)}to{transform:translateX(250%)}}';
+    var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+    try { var t = JSON.parse(localStorage.getItem('nx.theme') || 'null'), c = (t && t.colors) || {}, r = document.documentElement.style; if (c.bg) r.setProperty('--sp-bg', c.bg); if (c.accent) r.setProperty('--sp-a', c.accent); if (c.accent2) r.setProperty('--sp-b', c.accent2); } catch (e) {}
+    var sp = document.createElement('div'); sp.id = 'splash';
+    sp.innerHTML = '<div class="sp-ring"></div><div class="sp-word">NEXUS</div><div class="sp-bar"><i></i></div><div class="sp-ver" id="splashVer"></div>';
+    document.body.appendChild(sp);
+  })();
   // Fire TV: this same app runs inside the Nexus Fire TV shell, which plays video natively and updates the code.
   var NXA = window.NXAndroid || null;
   // The layout is 1920x1080; Fire TV's web view is usually 960x540 (or other sizes): scale it to fill the screen.
@@ -568,7 +586,8 @@
     renderTabs(top.view === 'home');
     var seq = ++renderSeq;
     VIEWS[top.view](v, top.params, seq);
-    v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter');
+    // A redraw of the same page (after a sync, coming back from the player) doesn't fade in again.
+    if (!restore) { v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
     pendingFocus = restore && top.focusId || null;
     setTimeout(function () {
       if (seq !== renderSeq || F.cur) return;
@@ -2491,6 +2510,15 @@
   }
   window.addEventListener('error', function (e) { report('script', e.message || 'Script error', (e.filename || '') + ':' + (e.lineno || '') + (e.error && e.error.stack ? '\n' + e.error.stack : '')); });
   window.addEventListener('unhandledrejection', function (e) { var r = e.reason || {}; report('script', 'Unhandled: ' + (r.message || r), r.stack); });
+  // The text box the phone would type into: the one being edited, the focused one, or Search's.
+  function typeTarget(any) {
+    var a = document.activeElement;
+    if (a && a.tagName === 'INPUT' && a.type !== 'password') return a;
+    if (F.cur && F.cur.tagName === 'INPUT' && F.cur.type !== 'password') return F.cur;
+    var top = stack[stack.length - 1] || {};
+    if (any || top.view === 'search') { var q = $('#q'); if (q) return q; }
+    return null;
+  }
   function supStatus() {
     var top = stack[stack.length - 1] || {};
     var st = {
@@ -2501,6 +2529,9 @@
       network: navigator.onLine ? 'Online' : 'No internet',
       lastInputAt: Sup.lastInput || 0,
     };
+    // A text box is open (search, a link...): the phone remote offers its keyboard. Never for passwords.
+    var ti = typeTarget(false);
+    if (ti || top.view === 'search') st.input = { open: true, label: ti ? ti.placeholder || 'Text' : 'Movie or show name', value: ti ? ti.value : '' };
     if (P.on && P.ctx) st.playing = {
       title: P.ctx.title, pos: video.currentTime || 0, dur: isFinite(video.duration) ? video.duration : 0, paused: video.paused,
       poster: P.ctx.item && P.ctx.item.poster, source: (P.ctx.url || '').replace(/^https?:\/\/([^/]+).*/, '$1'),
@@ -2674,6 +2705,23 @@
         // Installed app: download the newest version from GitHub and restart into it.
         if (window.NX_UPDATE) return window.NX_UPDATE(true);
         setAfter(function () { location.reload(); }); return 'Reloading the newest version from GitHub';
+      case 'type': {
+        var tgt = typeTarget(true);
+        if (!tgt) {
+          // Nothing to type into: open Search and type there.
+          if (P.on) stopPlayer(); closeModal(); stack = [{ view: 'home', params: {} }]; go('search'); tgt = $('#q');
+        }
+        if (!tgt) throw new Error('Nothing to type into');
+        if (tgt.type === 'password') throw new Error('Type passwords on the TV itself');
+        tgt.value = String(p.text == null ? '' : p.text).slice(0, 300);
+        try { tgt.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+        if (F.cur !== tgt) setFocus(tgt);
+        if (p.submit === 'true' || p.submit === true) {
+          if (tgt.onkeydown) tgt.onkeydown({ keyCode: 13, preventDefault: function () {} }); else tgt.blur();
+          return 'Sent "' + tgt.value + '"';
+        }
+        return 'Typed';
+      }
       case 'key': {
         var codes = { up: 38, down: 40, left: 37, right: 39, ok: 13, back: 10009, playpause: 10252 };
         var kc = codes[p.key]; if (!kc) throw new Error('Unknown key');
@@ -2796,7 +2844,12 @@
   else applyTheme(S.theme);
   // Pick up changes to the theme you use (its author may have improved it).
   if (S.theme && S.theme.folder) setTimeout(function () {
-    themeList().then(function (list) { var t = list.filter(function (x) { return x.folder === S.theme.folder; })[0]; if (t) setTheme(t); }, function () {});
+    themeList().then(function (list) {
+      var t = list.filter(function (x) { return x.folder === S.theme.folder; })[0];
+      var b = S.themeBase || {};
+      // Only if its author actually changed it (re-applying an unchanged theme made the page blink).
+      if (t && JSON.stringify([t.colors, t.hero, t.backdrop, t.media, t.font, t.options]) !== JSON.stringify([b.colors, b.hero, b.backdrop, b.media, b.font, b.options])) setTheme(t);
+    }, function () {});
   }, 4000);
   // Loading screen: shown by index.html from the first moment; fades once Home has something to show.
   (function () {
@@ -2811,6 +2864,8 @@
     }
     function ready() {
       var v = document.getElementById('view'); if (!v) return false;
+      // Signed in: wait for the first sync too (up to 4s), so Home doesn't redraw itself right after.
+      if (S.auth.authKey && !window.NX_SYNCED && Date.now() - t0 < 4000) return false;
       // A poster or picture has arrived, or the page has rows but no pictures (offline, empty library).
       var img = v.querySelector('img'); if (img && img.complete && img.naturalWidth) return true;
       return v.querySelectorAll('[data-f]').length > 6 && Date.now() - t0 > 2500;
@@ -2826,7 +2881,7 @@
   })();
   stack = [{ view: 'home', params: {} }];
   render();
-  if (S.auth.authKey) sync().then(function () { if (stack.length === 1 && stack[0].view === 'home') render(true); }).catch(function (e) { report('stremio', 'Stremio sync failed: ' + e.message); });
+  if (S.auth.authKey) sync().then(function () { window.NX_SYNCED = 1; if (stack.length === 1 && stack[0].view === 'home' && !P.on && !L.full) render(true); }, function (e) { window.NX_SYNCED = 1; throw e; }).catch(function (e) { report('stremio', 'Stremio sync failed: ' + e.message); });
   slog('Nexus TV ' + VERSION + ' started');
   // Pick up progress from other devices now and then (not while playing).
   setInterval(function () { if (S.auth.authKey && !P.on && !document.hidden) sync().catch(function () {}); }, 10 * 60 * 1000);
