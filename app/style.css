@@ -612,3 +612,17 @@ body.fx-frame .tab.on{background:#141414;color:#F4EEE2}
 .auto-next .an-bar i{display:block;height:100%;background:var(--cyan);width:0;animation:anFill 10s linear forwards}
 .auto-next em{font-style:normal;font-size:20px;color:var(--muted)}
 @keyframes anFill{to{width:100%}}
+
+/* ---- Screensaver ---- */
+.saver{position:fixed;left:0;top:0;width:1920px;height:1080px;z-index:9000;background:var(--bg);opacity:0;transition:opacity .6s ease}
+.saver.on{opacity:1}
+.sv-art{position:absolute;inset:0;background:center/cover no-repeat;opacity:0;transition:opacity 2.4s ease;transform:scale(1.06);animation:svDrift 60s ease-in-out infinite alternate}
+.sv-art.on{opacity:.45}
+.sv-shade{position:absolute;inset:0;background:radial-gradient(ellipse at 30% 80%,rgba(0,0,0,.25),rgba(0,0,0,.8) 70%)}
+.sv-clock{position:absolute;display:flex;flex-direction:column;gap:6px;transition:left 2s ease,top 2s ease}
+.sv-clock b{font-size:150px;font-weight:200;letter-spacing:4px;color:#fff;line-height:1}
+.sv-clock span{font-size:34px;color:var(--cyan);letter-spacing:2px}
+.sv-name{position:absolute;right:90px;top:76px;font-size:24px;color:rgba(255,255,255,.55);letter-spacing:1px}
+.sv-mark{position:absolute;left:90px;top:70px;width:40px;height:40px;border-radius:50%;background:conic-gradient(var(--cyan),var(--mag),var(--cyan));opacity:.6}
+.sv-mark:after{content:"";position:absolute;left:7px;top:7px;width:26px;height:26px;border-radius:50%;background:var(--bg)}
+@keyframes svDrift{from{transform:scale(1.06) translate(0,0)}to{transform:scale(1.12) translate(-30px,-18px)}}

@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.10';
+  var VERSION = window.NX_CODE_VERSION || '0.7.11';
   // Fire TV: this same app runs inside the Nexus Fire TV shell, which plays video natively and updates the code.
   var NXA = window.NXAndroid || null;
   // The layout is 1920x1080; Fire TV's web view is usually 960x540 (or other sizes): scale it to fill the screen.
@@ -45,6 +45,7 @@
     subSize: load('subSize', 'M'),       // subtitle size: S, M, L, XL
     intro: load('intro', {}),            // show id -> seconds where its intro ends (for Skip intro)
     autoNext: load('autoNext', true),    // play the next episode by itself after a countdown
+    saverMin: load('saverMin', 5),       // screensaver after this many idle minutes (0 = off)
   };
 
   // ---- Small helpers ----------------------------------------------------------------------------
@@ -108,7 +109,24 @@
     if (extra && extra.search) ex.push('search=' + encodeURIComponent(extra.search));
     if (extra && extra.genre) ex.push('genre=' + encodeURIComponent(extra.genre));
     var u = base(url) + '/catalog/' + type + '/' + encodeURIComponent(id) + (ex.length ? '/' + ex.join('&') : '') + '.json';
-    return getJson(u).then(function (j) { return (j.metas || []).filter(function (m) { return m.id && m.name; }).map(function (m) { m.type = m.type || type; return m; }); });
+    var fresh = getJson(u).then(function (j) { return (j.metas || []).filter(function (m) { return m.id && m.name; }).map(function (m) { m.type = m.type || type; return m; }); });
+    if (extra && extra.search) return fresh;
+    // Instant start: rows show straight away from the copy saved last time, while a fresh copy is
+    // fetched in the background and saved for next time (catalogs barely change from hour to hour).
+    var hit = CC.map[u];
+    fresh.then(function (list) { ccPut(u, list); }, function () {});
+    if (hit && Date.now() - hit.at < 3 * 86400000) return Promise.resolve(hit.m.map(function (m) { return JSON.parse(JSON.stringify(m)); }));
+    return fresh;
+  }
+  // Saved catalog rows (small: the fields the rows use, 40 titles each, the 40 most recent catalogs).
+  var CC = { map: load('cc', {}), t: 0 };
+  function ccPut(u, list) {
+    CC.map[u] = { at: Date.now(), m: list.slice(0, 40).map(function (m) {
+      return { id: m.id, type: m.type, name: m.name, poster: m.poster, background: m.background, logo: m.logo, releaseInfo: m.releaseInfo, year: m.year, imdbRating: m.imdbRating, genres: (m.genres || []).slice(0, 4), description: m.description ? String(m.description).slice(0, 320) : undefined, runtime: m.runtime };
+    }) };
+    var keys = Object.keys(CC.map).sort(function (a, b) { return CC.map[b].at - CC.map[a].at; });
+    keys.slice(40).forEach(function (k) { delete CC.map[k]; });
+    clearTimeout(CC.t); CC.t = setTimeout(function () { try { save('cc', CC.map); } catch (e) { CC.map = {}; } }, 1500);
   }
   function meta(type, id) {
     var tries = [];
@@ -1651,6 +1669,12 @@
     var anp = el('p', '', 'Next episode: when an episode ends, the next one starts after a 10 second countdown (OK to start it now, BACK to stay).');
     anp.style.marginTop = '18px'; pl.appendChild(anp);
     pl.appendChild(button(S.autoNext ? 'Next episode by itself: On' : 'Next episode by itself: Off', S.autoNext, function () { S.autoNext = !S.autoNext; save('autoNext', S.autoNext); render(true); }));
+    var svp = el('p', '', 'Screensaver: when nothing is playing and the remote hasn\'t been touched for a while, show a dimmed clock and artwork (it also protects OLED screens).');
+    svp.style.marginTop = '18px'; pl.appendChild(svp);
+    [[0, 'Off'], [5, '5 min'], [10, '10 min'], [20, '20 min']].forEach(function (o) {
+      var b = button(o[1], S.saverMin === o[0], function () { S.saverMin = o[0]; save('saverMin', o[0]); render(true); });
+      b.style.margin = '0 12px 12px 0'; pl.appendChild(b);
+    });
     var hp = el('div', 'panel'); inner.appendChild(hp);
     hp.innerHTML = '<h3>Help</h3><p>Something not working? Ask for help and Eoin gets a message. He can look at this TV and fix it from his phone. Nothing is sent from this TV unless you ask.</p>';
     hp.appendChild(button(Sup.help ? 'Help is on the way' : 'Ask for help', true, function () { go('help'); }));
@@ -2675,6 +2699,44 @@
   } catch (e) {}
   var KEYQ = { dir: null, raf: 0, auto: true };
   var raf = window.requestAnimationFrame ? window.requestAnimationFrame.bind(window) : function (f) { return setTimeout(f, 16); };
+  // ---- Screensaver ------------------------------------------------------------------------------
+  // After a few idle minutes with nothing playing: a dimmed clock over slowly drifting artwork from
+  // your rows, in the theme's colours. It moves a little every minute so nothing burns into the screen.
+  var SV = { box: null, last: Date.now(), timer: 0, art: [], i: 0 };
+  function saverArt() {
+    if (S.theme && S.theme.media && S.theme.media.art === false) return []; // Lite themes: clock only
+    var out = [], seen = {};
+    Object.keys(CC.map).forEach(function (u) { (CC.map[u].m || []).forEach(function (m) { if (m.background && !seen[m.id] && out.length < 40) { seen[m.id] = 1; out.push({ art: m.background, name: m.name }); } }); });
+    return out;
+  }
+  function saverPaint() {
+    if (!SV.box) return;
+    var d = new Date(), hh = (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
+    var c = $('.sv-clock', SV.box); c.innerHTML = '<b>' + hh + '</b><span>' + ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + '</span>';
+    // Drift the clock around the lower part of the screen.
+    var m = d.getMinutes(); c.style.left = (120 + (m * 37) % 900) + 'px'; c.style.top = (520 + (m * 53) % 260) + 'px';
+    if (SV.art.length) {
+      var a = SV.art[SV.i++ % SV.art.length], imgs = SV.box.querySelectorAll('.sv-art'), front = imgs[0].classList.contains('on') ? imgs[1] : imgs[0];
+      front.style.backgroundImage = 'url("' + a.art + '")'; front.classList.add('on'); (front === imgs[0] ? imgs[1] : imgs[0]).classList.remove('on');
+      $('.sv-name', SV.box).textContent = a.name || '';
+    }
+  }
+  function saverShow() {
+    if (SV.box || !S.saverMin || P.on || P.native || L.full || L.native || L.mini || !$('#modal').classList.contains('hidden') || document.hidden) return;
+    SV.art = saverArt(); SV.i = Math.floor(Math.random() * 40);
+    var b = el('div', 'saver'); b.innerHTML = '<div class="sv-art"></div><div class="sv-art"></div><div class="sv-shade"></div><div class="sv-name"></div><div class="sv-clock"></div><i class="sv-mark"></i>';
+    document.body.appendChild(b); SV.box = b; saverPaint();
+    void b.offsetWidth; b.classList.add('on');
+    SV.timer = setInterval(saverPaint, 60000);
+  }
+  function saverHide() { if (!SV.box) return false; clearInterval(SV.timer); var b = SV.box; SV.box = null; b.classList.remove('on'); setTimeout(function () { b.remove(); }, 400); return true; }
+  setInterval(function () { if (S.saverMin && Date.now() - SV.last > S.saverMin * 60000) saverShow(); }, 15000);
+  document.addEventListener('keydown', function (e) {
+    SV.last = Date.now();
+    if (SV.box) { e.preventDefault(); e.stopImmediatePropagation(); saverHide(); }
+  }, true);
+  document.addEventListener('mousemove', function () { SV.last = Date.now(); saverHide(); }, true);
+
   document.addEventListener('keydown', function (e) {
     var k = e.keyCode;
     if (e.isTrusted) Sup.lastInput = Date.now(); // the phone uses this to tell which screen is in use
