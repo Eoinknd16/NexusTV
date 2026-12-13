@@ -600,3 +600,15 @@ body.playing #hints{display:none}
 .k-star span{color:rgba(220,220,255,.85)}
 body.fx-frame .card.focus:after{border-width:6px}
 body.fx-frame .tab.on{background:#141414;color:#F4EEE2}
+
+/* ---- Skip intro & next episode ---- */
+.skip-intro{position:absolute;right:96px;bottom:200px;padding:18px 34px;border-radius:12px;background:rgba(255,255,255,.94);color:#000;font-size:30px;font-weight:800;z-index:3;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.skip-intro small{margin-left:14px;padding:3px 10px;border-radius:6px;background:#000;color:#fff;font-size:18px;font-weight:700;vertical-align:4px}
+.auto-next{position:fixed;right:96px;bottom:110px;width:620px;padding:30px 36px;border-radius:18px;background:rgba(14,14,20,.94);border:1px solid rgba(255,255,255,.12);z-index:60;display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 60px rgba(0,0,0,.6);animation:trFade .35s ease}
+.auto-next small{font-size:18px;letter-spacing:4px;color:var(--cyan);font-weight:800}
+.auto-next b{font-size:34px;color:#fff;line-height:1.2}
+.auto-next .an-count{font-size:24px;color:var(--muted)}
+.auto-next .an-bar{height:4px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden}
+.auto-next .an-bar i{display:block;height:100%;background:var(--cyan);width:0;animation:anFill 10s linear forwards}
+.auto-next em{font-style:normal;font-size:20px;color:var(--muted)}
+@keyframes anFill{to{width:100%}}

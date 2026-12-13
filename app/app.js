@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.8';
+  var VERSION = window.NX_CODE_VERSION || '0.7.9';
   // Fire TV: this same app runs inside the Nexus Fire TV shell, which plays video natively and updates the code.
   var NXA = window.NXAndroid || null;
   // The layout is 1920x1080; Fire TV's web view is usually 960x540 (or other sizes): scale it to fill the screen.
@@ -42,6 +42,9 @@
     tab: load('tab', 'movie'),
     rows: load('rows', {}),            // per tab: [{key, on}] in the order you chose
     cinemetaPos: load('cinemetaPos', 0),
+    subSize: load('subSize', 'M'),       // subtitle size: S, M, L, XL
+    intro: load('intro', {}),            // show id -> seconds where its intro ends (for Skip intro)
+    autoNext: load('autoNext', true),    // play the next episode by itself after a countdown
   };
 
   // ---- Small helpers ----------------------------------------------------------------------------
@@ -1645,6 +1648,9 @@
     var ap = el('p', '', 'Play automatically: skip the list of sources and start the one you used last time for that show, or the first one (in your Stremio order).');
     pl.appendChild(ap);
     pl.appendChild(button(S.autoSource ? 'Play automatically: On' : 'Play automatically: Off', S.autoSource, function () { S.autoSource = !S.autoSource; save('autoSource', S.autoSource); render(true); }));
+    var anp = el('p', '', 'Next episode: when an episode ends, the next one starts after a 10 second countdown (OK to start it now, BACK to stay).');
+    anp.style.marginTop = '18px'; pl.appendChild(anp);
+    pl.appendChild(button(S.autoNext ? 'Next episode by itself: On' : 'Next episode by itself: Off', S.autoNext, function () { S.autoNext = !S.autoNext; save('autoNext', S.autoNext); render(true); }));
     var hp = el('div', 'panel'); inner.appendChild(hp);
     hp.innerHTML = '<h3>Help</h3><p>Something not working? Ask for help and Eoin gets a message. He can look at this TV and fix it from his phone. Nothing is sent from this TV unless you ask.</p>';
     hp.appendChild(button(Sup.help ? 'Help is on the way' : 'Ask for help', true, function () { go('help'); }));
@@ -2154,14 +2160,23 @@
     // Finished an episode: offer the next one like the web player does.
     var nx = typeof nextEpOf === 'function' ? nextEpOf(c) : null;
     render(true);
-    if (nx) toast('Up next: ' + (nx.title || nx.name || 'next episode'), 4000);
+    if (P.sleepAt === 'end') { sleepNow(); return; }
+    if (nx && S.autoNext) startAutoNext(c, nx);
+    else if (nx) toast('Up next: ' + (nx.title || nx.name || 'next episode'), 4000);
   };
   window.NX_updateDone = function (ok, msg) { var u = window.__nxUpd; window.__nxUpd = null; if (u) { if (ok) u.res(msg); else u.rej(new Error(msg)); } };
 
   video.addEventListener('playing', function () { $('#spinner').classList.add('hidden'); });
   video.addEventListener('waiting', function () { $('#spinner').classList.remove('hidden'); });
   video.addEventListener('timeupdate', updateOsd);
-  video.addEventListener('ended', function () { if (L.cur) return; saveProgress(true); stopPlayer(); });
+  video.addEventListener('ended', function () {
+    if (L.cur) return;
+    saveProgress(true);
+    var c = P.ctx, nx = c && c.ep ? nextEpOf(c) : null;
+    if (P.sleepAt === 'end') { stopPlayer(); sleepNow(); return; }
+    if (nx && S.autoNext) { video.pause(); startAutoNext(c, nx, function () { stopPlayer(); }); return; }
+    stopPlayer();
+  });
   video.addEventListener('error', function () {
     $('#spinner').classList.add('hidden');
     if (L.cur) { var lm = $('#playerMsg'); lm.classList.remove('hidden'); lm.innerHTML = L.full ? 'This channel isn\'t working right now.<br>▲ ▼ to change channel · BACK for the guide' : 'Channel not available'; report('iptv', 'Channel ' + L.cur.name + ' failed: ' + (video.error ? video.error.code : '?')); return; }
@@ -2185,7 +2200,7 @@
     saveProgress(true);
     clearInterval(P.saveTimer);
     video.pause(); video.removeAttribute('src'); video.load();
-    P.on = false; $('#player').classList.add('hidden'); F.scope = null;
+    P.on = false; $('#player').classList.add('hidden'); F.scope = null; paintSkip();
     render(true);
   }
   function showOsd() { $('#osd').classList.remove('off'); clearTimeout(P.osdTimer); P.osdTimer = setTimeout(function () { if (!video.paused) $('#osd').classList.add('off'); }, 4000); updateOsd(); }
@@ -2207,7 +2222,8 @@
   function togglePause() { if (video.paused) video.play(); else video.pause(); showOsd(); }
   function playerKey(k) {
     switch (k) {
-      case 13: case 10252: togglePause(); break;
+      case 13: if (skipVisible()) { video.currentTime = introEnd(); toast('Skipped the intro'); paintSkip(); break; } togglePause(); break;
+      case 10252: togglePause(); break;
       case 415: video.play(); showOsd(); break;
       case 19: video.pause(); showOsd(); break;
       case 37: case 412: seek(-1); break;
@@ -2229,6 +2245,84 @@
     if (!ctx.ep) return null;
     var i = -1; vids.forEach(function (x, j) { if (x.id === ctx.ep.id) i = j; });
     return i >= 0 ? vids[i + 1] || null : null;
+  }
+  function subTimingMenu() {
+    modal('Subtitle timing', 'Move the subtitles if they show up too early or too late. Now: ' + (P.subShift ? (P.subShift > 0 ? '+' : '') + P.subShift.toFixed(1) + 's' : 'in sync'), [
+      { label: 'Earlier by 0.5s', act: function () { shiftSubs(-0.5); } },
+      { label: 'Later by 0.5s', act: function () { shiftSubs(0.5); } },
+      { label: 'Earlier by 2s', act: function () { shiftSubs(-2); } },
+      { label: 'Later by 2s', act: function () { shiftSubs(2); } },
+      { label: 'Back to how it was', act: function () { if (P.subShift) shiftSubs(-P.subShift); closeModal(); } },
+      { label: 'Done', act: function () { closeModal(); } }
+    ]);
+  }
+  // Sleep timer: stops playback after a while, or at the end of this episode/film.
+  function sleepLabel() {
+    if (P.sleepAt === 'end') return 'End of this one';
+    var m = Math.max(0, Math.round((P.sleepAt - Date.now()) / 60000)); return m + ' min left';
+  }
+  function setSleep(v) {
+    clearTimeout(P.sleepTimer); P.sleepAt = null;
+    if (v === 'end') { P.sleepAt = 'end'; toast('Stopping at the end of this one'); return; }
+    if (!v) { toast('Sleep timer off'); return; }
+    P.sleepAt = Date.now() + v * 60000;
+    P.sleepTimer = setTimeout(sleepNow, v * 60000);
+    toast('Stopping in ' + v + ' minutes');
+  }
+  function sleepNow() {
+    P.sleepAt = null; clearTimeout(P.sleepTimer); cancelAutoNext();
+    if (P.on) { video.pause(); stopPlayer(); }
+    if (L.cur) stopLive();
+    toast('Sleep timer: playback stopped', 8000);
+  }
+  function sleepMenu() {
+    modal('Sleep timer', P.sleepAt ? 'Now: ' + sleepLabel() : 'Stop playing after:', [
+      { label: '15 minutes', act: function () { closeModal(); setSleep(15); } },
+      { label: '30 minutes', act: function () { closeModal(); setSleep(30); } },
+      { label: '1 hour', act: function () { closeModal(); setSleep(60); } },
+      { label: '2 hours', act: function () { closeModal(); setSleep(120); } },
+      { label: 'End of this episode or film', act: function () { closeModal(); setSleep('end'); } },
+      { label: 'Off', act: function () { closeModal(); setSleep(0); } }
+    ]);
+  }
+  // Skip intro: you mark where a show's intro ends once; after that every episode offers to skip to it.
+  function introMenu(c) {
+    var id = c.item.id, t = video.currentTime || 0, cur = S.intro[id];
+    var opts = [];
+    if (t > 5 && t < 900) opts.push({ label: 'The intro ends here (' + fmt(t) + ')', act: function () { closeModal(); S.intro[id] = Math.round(t); save('intro', S.intro); toast('Saved: Skip intro will jump to ' + fmt(t) + ' in every episode'); } });
+    if (cur) opts.push({ label: 'Forget it (was ' + fmt(cur) + ')', act: function () { closeModal(); delete S.intro[id]; save('intro', S.intro); toast('Skip intro removed for this show'); } });
+    opts.push({ label: 'Close', act: function () { closeModal(); } });
+    modal('Skip intro', 'Pause right where the intro ends, then pick "The intro ends here". Every episode of ' + c.item.name + ' will then show a Skip intro button.', opts);
+  }
+  function introEnd() { var c = P.ctx; return c && c.ep && S.intro[c.item.id] || 0; }
+  function skipVisible() { var e = introEnd(); return !!(e && P.on && !P.native && video.currentTime > 2 && video.currentTime < e - 3); }
+  function paintSkip() {
+    var b = $('#skipIntro');
+    if (!b) { b = el('div', 'skip-intro hidden', 'Skip intro <small>OK</small>'); b.id = 'skipIntro'; $('#player').appendChild(b); }
+    b.classList.toggle('hidden', !skipVisible());
+  }
+  video.addEventListener('timeupdate', paintSkip);
+  // Autoplay: when an episode ends, the next one starts after a 10 second countdown (OK now, BACK to stay).
+  var AN = { timer: 0, left: 0, box: null, go: null };
+  function cancelAutoNext() { clearInterval(AN.timer); AN.timer = 0; if (AN.box) { AN.box.remove(); AN.box = null; } AN.go = null; }
+  function startAutoNext(c, nx, onCancel) {
+    cancelAutoNext();
+    AN.left = 10;
+    AN.go = function () { cancelAutoNext(); playTitle({ type: 'series', id: c.item.id, videoId: nx.id }).catch(function (e) { toast(e.message || 'Couldn\'t start the next episode'); render(true); }); };
+    AN.cancel = function () { cancelAutoNext(); if (onCancel) onCancel(); };
+    var b = el('div', 'auto-next');
+    b.innerHTML = '<small>UP NEXT</small><b>' + esc('S' + nx.season + ' E' + nx.episode + (nx.name || nx.title ? ' · ' + (nx.name || nx.title) : '')) + '</b><span class="an-count">Playing in 10</span><div class="an-bar"><i></i></div><em>OK play now · BACK cancel</em>';
+    document.body.appendChild(b); AN.box = b;
+    AN.timer = setInterval(function () {
+      AN.left--; var cn = $('.an-count', b); if (cn) cn.textContent = 'Playing in ' + AN.left;
+      if (AN.left <= 0) AN.go();
+    }, 1000);
+  }
+  function autoNextKey(k) {
+    if (!AN.box) return false;
+    if (k === 13 || k === 415 || k === 10252) { AN.go(); return true; }
+    if (k === 10009 || k === 8 || k === 27 || k === 413) { AN.cancel(); return true; }
+    return true; // everything else waits for the countdown
   }
   function guidePanel() {
     var c = P.ctx; if (!c) return;
@@ -2255,6 +2349,13 @@
     });
     tile('Episodes', c.ep ? 'Season ' + c.ep.season : 'Title page', function () { closeModal(); stopPlayer(); });
     if (S.iptv && S.iptv.on) tile('Live TV', 'Channel guide', function () { closeModal(); stopPlayer(); S.tab = 'live'; save('tab', 'live'); stack = [{ view: 'home', params: {} }]; render(); });
+    tile('Subtitle size', { S: 'Small', M: 'Medium', L: 'Large', XL: 'Extra large' }[S.subSize] || 'Medium', function () {
+      var order = ['S', 'M', 'L', 'XL']; S.subSize = order[(order.indexOf(S.subSize) + 1) % order.length]; save('subSize', S.subSize); applySubSize();
+      this.querySelector('span').textContent = { S: 'Small', M: 'Medium', L: 'Large', XL: 'Extra large' }[S.subSize];
+    });
+    tile('Subtitle timing', P.subShift ? (P.subShift > 0 ? '+' : '') + P.subShift.toFixed(1) + 's' : 'In sync', function () { closeModal(); subTimingMenu(); });
+    tile('Sleep timer', P.sleepAt ? sleepLabel() : 'Off', function () { closeModal(); sleepMenu(); });
+    if (c.ep) tile('Skip intro', S.intro[c.item.id] ? 'Ends at ' + fmt(S.intro[c.item.id]) : 'Not set', function () { closeModal(); introMenu(c); });
     tile('Picture', video.style.objectFit === 'cover' ? 'Fill screen' : 'Fit to screen', function () {
       video.style.objectFit = video.style.objectFit === 'cover' ? 'contain' : 'cover';
       toast(video.style.objectFit === 'cover' ? 'Filling the screen' : 'Fitting the screen'); closeModal();
@@ -2292,10 +2393,27 @@
       var tr = document.createElement('track');
       tr.kind = 'subtitles'; tr.srclang = s.lang; tr.label = s.lang; tr.default = true;
       tr.src = URL.createObjectURL(new Blob([/^WEBVTT/.test(txt) ? txt : srtToVtt(txt)], { type: 'text/vtt' }));
+      P.subShift = 0;
       video.appendChild(tr);
       setTimeout(function () { if (video.textTracks[0]) video.textTracks[0].mode = 'showing'; }, 50);
       toast('Subtitles: ' + s.lang);
     }).catch(function () { toast('Couldn\'t load those subtitles'); });
+  }
+  // Subtitle size (the menu while watching) and timing (shift every line earlier or later).
+  var SUB_SIZES = { S: 34, M: 44, L: 56, XL: 70 };
+  function applySubSize() {
+    var st = $('#subSizeCss'); if (!st) { st = document.createElement('style'); st.id = 'subSizeCss'; document.head.appendChild(st); }
+    st.textContent = 'video::cue{font-size:' + (SUB_SIZES[S.subSize] || 44) + 'px}';
+  }
+  applySubSize();
+  P.subShift = 0;
+  function shiftSubs(d) {
+    var tt = video.textTracks[0]; if (!tt || !tt.cues || !tt.cues.length) { toast('Turn subtitles on first'); return false; }
+    var mode = tt.mode; tt.mode = 'hidden';
+    for (var i = 0; i < tt.cues.length; i++) { var c = tt.cues[i]; c.startTime = Math.max(0, c.startTime + d); c.endTime = Math.max(0, c.endTime + d); }
+    tt.mode = mode; P.subShift += d;
+    toast('Subtitles ' + (P.subShift === 0 ? 'back in time' : (P.subShift > 0 ? 'later' : 'earlier') + ' by ' + Math.abs(P.subShift).toFixed(1) + 's'));
+    return true;
   }
   function subsMenu() {
     var langs = {}; P.subs.forEach(function (s) { (langs[s.lang] = langs[s.lang] || []).push(s); });
@@ -2536,6 +2654,7 @@
     var k = e.keyCode;
     if (e.isTrusted) Sup.lastInput = Date.now(); // the phone uses this to tell which screen is in use
     var inInput = document.activeElement && document.activeElement.tagName === 'INPUT';
+    if (AN.box && !inInput && autoNextKey(k)) { e.preventDefault(); return; }
     if (k === 10009 || k === 27 || (k === 8 && !inInput)) {
       e.preventDefault();
       if (inInput) { document.activeElement.blur(); return; }
