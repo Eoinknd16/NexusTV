@@ -6,9 +6,20 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.5';
+  var VERSION = window.NX_CODE_VERSION || '0.7.6';
   // Fire TV: this same app runs inside the Nexus Fire TV shell, which plays video natively and updates the code.
   var NXA = window.NXAndroid || null;
+  // The layout is 1920x1080; Fire TV's web view is usually 960x540 (or other sizes): scale it to fill the screen.
+  if (NXA) (function () {
+    function fit() {
+      var b = document.body; if (!b) return;
+      var sc = Math.min(window.innerWidth / 1920, window.innerHeight / 1080) || 1;
+      b.style.transformOrigin = '0 0';
+      b.style.transform = sc === 1 ? '' : 'scale(' + sc + ')';
+      document.documentElement.style.overflow = 'hidden';
+    }
+    fit(); window.addEventListener('resize', fit); document.addEventListener('DOMContentLoaded', fit);
+  })();
   if (NXA && !window.NX_UPDATE) window.NX_UPDATE = function (applyNow) {
     return new Promise(function (res, rej) { window.__nxUpd = { res: res, rej: rej }; NXA.update(!!applyNow); });
   };
