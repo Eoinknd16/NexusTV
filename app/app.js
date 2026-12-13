@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.2';
+  var VERSION = window.NX_CODE_VERSION || '0.7.3';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -2384,6 +2384,14 @@
   function runFix(type, p, setAfter) {
     switch (type) {
       case 'status': Sup.wantStatus = true; return 'Status coming';
+      case 'setTheme':
+        if (p.folder === 'Nexus' || !p.folder) { setTheme(NEXUS_THEME); if (stack.length === 1 && !P.on) render(true); return 'Theme: Nexus'; }
+        return themeList().then(function (list) {
+          var t = list.filter(function (x) { return x.folder === p.folder; })[0];
+          if (!t) throw new Error('No theme called ' + p.folder);
+          setTheme(t); if (stack.length === 1 && !P.on && !L.full) render(true);
+          return 'Theme: ' + t.name;
+        });
       case 'iptvAdd': if (!/^https?:\/\//.test(String(p.url || ''))) throw new Error('Not a link'); iptvAdd(p.name, p.url, p.epg, p.groups ? JSON.parse(p.groups) : null, p.hidden ? JSON.parse(p.hidden) : []); if (stack.length === 1 && !P.on && !L.full) render(true); return 'Added ' + (p.name || 'playlist') + ' to Live TV';
       case 'play': if (!P.on) throw new Error('Nothing is playing'); video.play(); showOsd(); return 'Playing';
       case 'pause': if (!P.on) throw new Error('Nothing is playing'); video.pause(); showOsd(); return 'Paused';

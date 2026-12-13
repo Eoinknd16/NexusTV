@@ -30,8 +30,8 @@ function save() {
 const now = () => Date.now();
 const rid = (n = 12) => crypto.randomBytes(n).toString('base64url');
 // Phone remote control (paired phones) may only send these.
-const CONTROL = new Set(['status', 'key', 'openTitle', 'playTitle', 'play', 'pause', 'togglePause', 'seek', 'stop', 'subtitles', 'iptvAdd']);
-const COMMANDS = new Set(['play', 'pause', 'togglePause', 'seek', 'stop', 'playTitle', 'subtitles', 'status', 'message', 'resync', 'addAddon', 'removeAddon', 'setSetting', 'clearCache', 'resetApp', 'restart', 'checkUpdate', 'key', 'sendLogs', 'openTitle', 'iptvAdd']);
+const CONTROL = new Set(['status', 'key', 'openTitle', 'playTitle', 'play', 'pause', 'togglePause', 'seek', 'stop', 'subtitles', 'iptvAdd', 'setTheme']);
+const COMMANDS = new Set(['play', 'pause', 'togglePause', 'seek', 'stop', 'playTitle', 'subtitles', 'status', 'message', 'resync', 'addAddon', 'removeAddon', 'setSetting', 'clearCache', 'resetApp', 'restart', 'checkUpdate', 'key', 'sendLogs', 'openTitle', 'iptvAdd', 'setTheme']);
 
 function send(res, code, body, type = 'application/json') {
   const data = type === 'application/json' ? JSON.stringify(body) : body;
