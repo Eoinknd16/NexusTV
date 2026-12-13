@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.13';
+  var VERSION = window.NX_CODE_VERSION || '0.7.14';
   // Loading screen. The installed Samsung app keeps the page it was installed with (only this code
   // updates itself), so draw the loading screen here too if that page doesn't have it.
   (function () {
@@ -1339,7 +1339,31 @@
     if (guide) inner.insertBefore(guideTimes(), $('.peekspace', inner) ? $('.peekspace', inner).nextSibling : inner.firstChild);
   };
 
+  // Resume anywhere: the newer of this TV's own position and the one in your Stremio account (which
+  // the phone and PC update too), so stopping on one screen and starting on another carries on.
+  function resumeFrom(pr, lib) {
+    var ok = function (pos, dur) { return pos > 60 && (!dur || pos < dur * 0.94); };
+    var a = pr && ok(pr.pos, pr.dur) ? pr : null, b = lib && ok(lib.pos, lib.dur) ? lib : null;
+    if (a && b) return (b.at || 0) > (a.at || 0) + 5000 ? b.pos : a.pos;
+    return a ? a.pos : b ? b.pos : 0;
+  }
+  // Opening a title fetches its latest position from Stremio, so it's fresh by the time you press play.
+  function refreshItem(id) {
+    if (!S.auth.authKey || !id) return;
+    api('datastoreGet', { authKey: S.auth.authKey, collection: 'libraryItem', all: false, ids: [id] }).then(function (items) {
+      (items || []).forEach(function (o) {
+        if (!o._id) return;
+        var st = o.state || {}, at = Date.parse(st.lastWatched || o._mtime || 0) || 0;
+        var e = S.library.filter(function (l) { return l.id === o._id; })[0];
+        if (!e) { e = { id: o._id, type: o.type, name: o.name, poster: o.poster || null, inLibrary: !o.removed && !o.temp, removed: !!o.removed, temp: !!o.temp }; S.library.push(e); }
+        if (at >= (e.at || 0)) { e.pos = (st.timeOffset || 0) / 1000; e.dur = (st.duration || 0) / 1000; e.videoId = st.video_id || null; e.at = at; }
+        if (RAWLIB) RAWLIB[o._id] = o;
+      });
+      save('library', S.library);
+    }).catch(function () {});
+  }
   VIEWS.detail = function (v, p, seq) {
+    refreshItem(p.id);
     var d = el('div', 'detail'); v.appendChild(d);
     d.innerHTML = '<div class="backdrop"></div><div class="dcontent"><div class="dleft"><div class="dtitle">' + esc(p.name || '') + '</div><div class="loading">Loading…</div></div><div class="dright"></div></div>';
     meta(p.type, p.id).then(function (m) {
@@ -2230,7 +2254,7 @@
     var key = ctx.ep ? ctx.ep.id : ctx.item.id;
     var pr = S.progress[key];
     var lib = S.library.filter(function (l) { return l.id === ctx.item.id && (l.videoId || l.id) === key; })[0];
-    var resumeAt = pr && pr.pos > 60 && pr.dur && pr.pos < pr.dur * 0.94 ? pr.pos : lib && lib.pos > 60 && lib.pos < lib.dur * 0.94 ? lib.pos : 0;
+    var resumeAt = resumeFrom(pr, lib);
     video.onloadedmetadata = function () { if (resumeAt) { video.currentTime = resumeAt; toast('Resumed at ' + fmt(resumeAt)); } };
     video.play().catch(function () {});
     showOsd();
@@ -2243,7 +2267,7 @@
     var key = ctx.ep ? ctx.ep.id : ctx.item.id;
     var pr = S.progress[key];
     var lib = S.library.filter(function (l) { return l.id === ctx.item.id && (l.videoId || l.id) === key; })[0];
-    var resumeAt = pr && pr.pos > 60 && pr.dur && pr.pos < pr.dur * 0.94 ? pr.pos : lib && lib.pos > 60 && lib.pos < lib.dur * 0.94 ? lib.pos : 0;
+    var resumeAt = resumeFrom(pr, lib);
     P.ctx = ctx; P.native = true;
     slog('Playing ' + ctx.title + ' (Fire TV player) from ' + String(ctx.url).replace(/^https?:\/\/([^/]+).*/, '$1'));
     NXA.play(JSON.stringify({ url: ctx.url, title: ctx.title, start: resumeAt || 0, live: false }));
