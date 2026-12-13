@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.14';
+  var VERSION = window.NX_CODE_VERSION || '0.7.15';
   // Loading screen. The installed Samsung app keeps the page it was installed with (only this code
   // updates itself), so draw the loading screen here too if that page doesn't have it.
   (function () {
@@ -46,8 +46,18 @@
   var API = 'https://api.strem.io/api';
 
   // ---- Storage ----------------------------------------------------------------------------------
-  function load(k, d) { try { var v = localStorage.getItem('nx.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
-  function save(k, v) { try { localStorage.setItem('nx.' + k, JSON.stringify(v)); } catch (e) {} }
+  // Profiles (off unless turned on in Settings): each person's progress, theme and searches are kept apart.
+  // "main" is the household's own and is the one that uses the Stremio account's watch progress.
+  var PER_PROFILE = { progress: 1, theme: 1, themeBase: 1, themeChoices: 1, lastSearch: 1, intro: 1 };
+  var PROF = (function () { try { return JSON.parse(localStorage.getItem('nx.profiles') || 'null'); } catch (e) { return null; } })() || { on: false, list: [{ id: 'main', name: 'Me', color: '#E50914' }], pin: '' };
+  PROF.cur = PROF.on ? (localStorage.getItem('nx.profLast') || 'main') : 'main';
+  if (!PROF.list.some(function (x) { return x.id === PROF.cur; })) PROF.cur = 'main';
+  function pkey(k) { return 'nx.' + (PROF.cur !== 'main' && PER_PROFILE[k] ? 'p.' + PROF.cur + '.' : '') + k; }
+  function load(k, d) { try { var v = localStorage.getItem(pkey(k)); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+  function save(k, v) { try { localStorage.setItem(pkey(k), JSON.stringify(v)); } catch (e) {} }
+  function saveProf() { try { localStorage.setItem('nx.profiles', JSON.stringify({ on: PROF.on, list: PROF.list, pin: PROF.pin })); } catch (e) {} }
+  function profMain() { return PROF.cur === 'main'; }
+  function profNow() { return PROF.list.filter(function (x) { return x.id === PROF.cur; })[0] || PROF.list[0]; }
 
   var S = {
     auth: load('auth', { authKey: '', email: '' }),
@@ -394,7 +404,7 @@
   // Watch progress goes back to the Stremio account too, so phone/PC/Stremio pick up where the TV left off.
   var RAWLIB = {};
   function pushProgress(c, pos, dur) {
-    if (!S.auth.authKey || !c || !c.item) return Promise.resolve();
+    if (!S.auth.authKey || !c || !c.item || !profMain()) return Promise.resolve();
     var now = new Date().toISOString();
     var o = RAWLIB[c.item.id] || {
       _id: c.item.id, name: c.item.name, type: c.item.type, poster: c.item.poster || '', posterShape: 'poster',
@@ -1213,7 +1223,7 @@
   function continueItems() {
     var seen = {}, out = [];
     var local = Object.keys(S.progress).map(function (k) { var p = S.progress[k]; return { itemId: p.itemId, type: p.type, name: p.name, poster: p.poster, pos: p.pos, dur: p.dur, at: p.at, videoId: k }; });
-    var remote = S.library.filter(function (l) { return (l.pos > 0 || (l.type === 'series' && l.videoId)) && !(l.removed && !l.temp && !l.pos); })
+    var remote = !profMain() ? [] : S.library.filter(function (l) { return (l.pos > 0 || (l.type === 'series' && l.videoId)) && !(l.removed && !l.temp && !l.pos); })
       .map(function (l) { return { itemId: l.id, type: l.type, name: l.name, poster: l.poster, pos: l.pos || 0, dur: l.dur || 0, at: l.at, videoId: l.videoId || l.id }; });
     local.concat(remote).sort(function (a, b) { return b.at - a.at; }).forEach(function (p) {
       if (seen[p.itemId]) return;
@@ -1343,7 +1353,7 @@
   // the phone and PC update too), so stopping on one screen and starting on another carries on.
   function resumeFrom(pr, lib) {
     var ok = function (pos, dur) { return pos > 60 && (!dur || pos < dur * 0.94); };
-    var a = pr && ok(pr.pos, pr.dur) ? pr : null, b = lib && ok(lib.pos, lib.dur) ? lib : null;
+    var a = pr && ok(pr.pos, pr.dur) ? pr : null, b = profMain() && lib && ok(lib.pos, lib.dur) ? lib : null;
     if (a && b) return (b.at || 0) > (a.at || 0) + 5000 ? b.pos : a.pos;
     return a ? a.pos : b ? b.pos : 0;
   }
@@ -1572,6 +1582,14 @@
   };
 
   VIEWS.settings = function (v) {
+    // A kids profile with a PIN: Settings stays locked until the PIN is entered.
+    if (PROF.on && profNow().kids && PROF.pin && !(S.pinOk && Date.now() - S.pinOk < 600000)) {
+      var lk = el('div', 'helpview'); lk.innerHTML = '<div class="hi">🔒</div><h2>Settings are locked</h2><p>Ask a grown-up to enter the PIN.</p>';
+      var lr = el('div', 'dbtns'); lr.appendChild(button('Enter PIN', true, function () { askPin('Unlock Settings.', function () { render(true); }); }));
+      lr.appendChild(button('Back', false, function () { back(); })); lk.appendChild(lr); v.appendChild(lk);
+      setTimeout(function () { setFocus(lr.firstChild); }, 50);
+      return;
+    }
     var sc = el('div', 'scroller'); var inner = el('div'); sc.appendChild(inner); v.appendChild(sc);
     var acc = el('div', 'panel'); inner.appendChild(acc);
     if (S.auth.authKey) {
@@ -1596,6 +1614,7 @@
     }
 
     iptvSettings(inner);
+    profilesPanel(inner);
     diagPanel(inner);
     var ad = el('div', 'panel'); inner.appendChild(ad);
     ad.innerHTML = '<h3>Addons</h3><p>Add an addon by its URL (the …/manifest.json link), or log in above to bring yours across.</p>';
@@ -1741,7 +1760,7 @@
   };
   // Settings: categories down the left (like the PC and phone), only the chosen one on the right.
   var SET_CATS = [['Look & themes', /^(Theme|Customise|Home rows)/], ['Stremio account', /^(Stremio account|Addons)/], ['Live TV', /^Live TV/],
-    ['Playback', /^Playback/], ['Remote & phone', /^Control from your phone/], ['Help', /^(Help|This TV)/], ['About', /^(Nexus TV|About)/]];
+    ['Playback', /^Playback/], ['Remote & phone', /^Control from your phone/], ['Profiles', /^Profiles/], ['Help', /^(Help|This TV)/], ['About', /^(Nexus TV|About)/]];
   function settingsSidebar(v, sc, inner) {
     var panels = Array.prototype.slice.call(inner.children);
     panels.forEach(function (pn) {
@@ -1810,6 +1829,103 @@
     var m = $('#modal'); m.classList.add('hidden'); m.innerHTML = ''; F.scope = null;
     if (!$('#player').classList.contains('hidden') && (P.on || L.full)) { F.scope = $('#player'); return; }
     if (modalPrevFocus && document.body.contains(modalPrevFocus)) setFocus(modalPrevFocus); else setFocus(focusables()[0]);
+  }
+
+  // ---- Profiles -----------------------------------------------------------------------------------
+  // Optional (Settings › Profiles). Each profile has its own Continue Watching, theme and searches.
+  // Kids profiles keep Settings behind the PIN, and need it to switch to a grown-up profile.
+  var PROF_COLOURS = ['#E50914', '#2F7BFF', '#1DB954', '#FFB020', '#B06BFF', '#FF5A8A'];
+  function profAvatar(p, big) {
+    return '<i class="pf-av' + (big ? ' big' : '') + '" style="background:' + esc(p.color || '#E50914') + '">' + esc((p.name || '?').charAt(0).toUpperCase()) + '</i>';
+  }
+  function askPin(why, then) {
+    if (!PROF.pin) { then(); return; }
+    var d = el('div', 'dialog'); d.innerHTML = '<h3>Enter the PIN</h3><p>' + esc(why) + '</p>';
+    var i = el('input'); i.type = 'password'; i.inputMode = 'numeric'; i.placeholder = 'PIN'; i.setAttribute('data-f', ''); i.maxLength = 8;
+    i.onclick = function () { i.focus(); };
+    function check() { if (i.value === PROF.pin) { closeModal(); S.pinOk = Date.now(); then(); } else { i.value = ''; toast('That PIN isn\'t right'); } }
+    i.onkeydown = function (e) { if (e.keyCode === 13 || e.keyCode === 65376) { e.preventDefault(); i.blur(); check(); } };
+    d.appendChild(i);
+    var o = el('div', 'opts'); o.appendChild(button('OK', true, check)); o.appendChild(button('Cancel', false, closeModal)); d.appendChild(o);
+    showModal(d);
+  }
+  function switchProfile(id) {
+    if (id === PROF.cur) return;
+    var from = profNow(), to = PROF.list.filter(function (x) { return x.id === id; })[0]; if (!to) return;
+    function go2() {
+      PROF.cur = id; try { localStorage.setItem('nx.profLast', id); } catch (e) {}
+      S.progress = load('progress', {}); S.themeChoices = load('themeChoices', {}); S.intro = load('intro', {}); S.pinOk = 0;
+      var tb = load('themeBase', null);
+      setTheme(tb && tb.folder ? tb : NEXUS_THEME);
+      paintProfPill();
+      if (P.on) stopPlayer(); if (L.cur) stopLive();
+      stack = [{ view: 'home', params: {} }]; render();
+      toast('Hi ' + to.name);
+    }
+    if (from && from.kids && !to.kids && !(S.pinOk && Date.now() - S.pinOk < 600000)) askPin('Switching to ' + to.name + ' needs the PIN.', go2); else go2();
+  }
+  function profilePicker() {
+    if (!PROF.on || PROF.list.length < 2) return;
+    var d = el('div', 'dialog profpick'); d.innerHTML = '<h3>Who\'s watching?</h3>';
+    var row = el('div', 'pf-row'); d.appendChild(row);
+    PROF.list.forEach(function (p) {
+      var b = el('div', 'pf-pick' + (p.id === PROF.cur ? ' on' : ''), profAvatar(p, true) + '<span>' + esc(p.name) + (p.kids && !/kid/i.test(p.name) ? ' · Kids' : '') + '</span>');
+      b.setAttribute('data-f', ''); b.id = 'pf-' + p.id;
+      b.onclick = function () { closeModal(); switchProfile(p.id); };
+      row.appendChild(b);
+    });
+    showModal(d);
+    setTimeout(function () { var cur = $('#pf-' + PROF.cur); if (cur) setFocus(cur); }, 40);
+  }
+  function paintProfPill() {
+    var pill = $('.syspill'), b = $('#sp-prof');
+    if (!PROF.on) { if (b) b.remove(); return; }
+    if (!b && pill) { b = el('span', 'sp-search sp-prof'); b.id = 'sp-prof'; b.setAttribute('data-f', ''); b.onclick = function () { profilePicker(); }; pill.insertBefore(b, pill.firstChild); }
+    if (b) b.innerHTML = profAvatar(profNow()) + esc(profNow().name);
+  }
+  function profilesPanel(inner) {
+    var pp = el('div', 'panel'); inner.appendChild(pp);
+    pp.innerHTML = '<h3>Profiles</h3><p>Give each person their own Continue Watching, theme and searches. Off: everyone shares one, like now. The first profile is the one that uses your Stremio account\'s watch progress.</p>';
+    pp.appendChild(button(PROF.on ? 'Profiles: On' : 'Profiles: Off', PROF.on, function () {
+      PROF.on = !PROF.on; if (!PROF.on && PROF.cur !== 'main') { switchProfile('main'); }
+      saveProf(); paintProfPill(); render(true);
+    }));
+    if (!PROF.on) return;
+    PROF.list.forEach(function (p, i) {
+      var line = el('div', 'rowcfg pf-line'); line.appendChild(el('div', 'n', profAvatar(p) + esc(p.name) + (p.id === PROF.cur ? '  (watching now)' : '')));
+      var kid = button(p.kids ? 'Kids: On' : 'Kids: Off', !!p.kids, function () { if (p.id === 'main') { toast('The first profile can\'t be a kids profile'); return; } p.kids = !p.kids; saveProf(); render(true); }); kid.id = 'pf-kid-' + i;
+      line.appendChild(kid);
+      if (p.id !== 'main') {
+        var rm = button('Remove', false, function () {
+          modal('Remove ' + p.name + '?', 'Their Continue Watching and theme on this TV are deleted.', [{ label: 'Remove', primary: true, act: function () {
+            closeModal(); if (PROF.cur === p.id) switchProfile('main');
+            Object.keys(localStorage).forEach(function (k) { if (k.indexOf('nx.p.' + p.id + '.') === 0) localStorage.removeItem(k); });
+            PROF.list = PROF.list.filter(function (x) { return x.id !== p.id; }); saveProf(); render(true);
+          } }, { label: 'Keep', act: closeModal }]);
+        }); rm.id = 'pf-rm-' + i; line.appendChild(rm);
+      }
+      pp.appendChild(line);
+    });
+    if (PROF.list.length < 6) {
+      var nm = el('input'); nm.type = 'text'; nm.placeholder = 'New profile name'; nm.setAttribute('data-f', ''); nm.maxLength = 20;
+      nm.onclick = function () { nm.focus(); }; nm.onkeydown = function (e) { if (e.keyCode === 13 || e.keyCode === 65376) { e.preventDefault(); nm.blur(); } };
+      nm.style.marginTop = '16px'; pp.appendChild(nm);
+      pp.appendChild(button('Add profile', true, function () {
+        var n = nm.value.trim(); if (!n) { toast('Type a name first'); return; }
+        PROF.list.push({ id: 'p' + Date.now().toString(36), name: n, color: PROF_COLOURS[PROF.list.length % PROF_COLOURS.length] });
+        saveProf(); toast('Added ' + n); render(true);
+      }));
+    }
+    var pin = el('p', '', 'PIN for kids profiles: ' + (PROF.pin ? 'set. Kids need it for Settings and to switch to a grown-up profile.' : 'not set (kids profiles aren\'t locked).'));
+    pin.style.marginTop = '20px'; pp.appendChild(pin);
+    var pi = el('input'); pi.type = 'password'; pi.inputMode = 'numeric'; pi.placeholder = 'New PIN (4 to 8 digits)'; pi.setAttribute('data-f', ''); pi.maxLength = 8;
+    pi.onclick = function () { pi.focus(); }; pi.onkeydown = function (e) { if (e.keyCode === 13 || e.keyCode === 65376) { e.preventDefault(); pi.blur(); } };
+    pp.appendChild(pi);
+    pp.appendChild(button(PROF.pin ? 'Change PIN' : 'Set PIN', false, function () {
+      if (!/^\d{4,8}$/.test(pi.value)) { toast('Use 4 to 8 digits'); return; }
+      PROF.pin = pi.value; saveProf(); toast('PIN saved'); render(true);
+    }));
+    if (PROF.pin) pp.appendChild(button('Remove PIN', false, function () { PROF.pin = ''; saveProf(); toast('PIN removed'); render(true); }));
   }
 
   // ---- Live TV (IPTV) ----------------------------------------------------------------------------
@@ -2955,6 +3071,8 @@
   })();
   stack = [{ view: 'home', params: {} }];
   render();
+  paintProfPill();
+  if (PROF.on && PROF.list.length > 1) setTimeout(profilePicker, 60);
   if (S.auth.authKey) sync().then(function () { window.NX_SYNCED = 1; if (stack.length === 1 && stack[0].view === 'home' && !P.on && !L.full) render(true); }, function (e) { window.NX_SYNCED = 1; throw e; }).catch(function (e) { report('stremio', 'Stremio sync failed: ' + e.message); });
   slog('Nexus TV ' + VERSION + ' started');
   // Pick up progress from other devices now and then (not while playing).
