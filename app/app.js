@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.15';
+  var VERSION = window.NX_CODE_VERSION || '0.7.16';
   // Loading screen. The installed Samsung app keeps the page it was installed with (only this code
   // updates itself), so draw the loading screen here too if that page doesn't have it.
   (function () {
@@ -664,7 +664,7 @@
   if (!$('#peek')) { var pk = document.createElement('div'); pk.id = 'peek'; document.body.insertBefore(pk, $('#app').nextSibling); }
   function peekFor(e) {
     var sh = (S.theme && S.theme.media || {}).shell;
-    var on = e && e.classList.contains('card') && e._m && stack.length === 1 && stack[0].view === 'home' && !$('#modal:not(.hidden)') && ['rail', 'coverflow', 'cinema', 'constellation', 'crate', 'terminal', 'comic', 'caseboard'].indexOf(sh) < 0;
+    var on = e && e.classList.contains('card') && e._m && stack.length === 1 && stack[0].view === 'home' && !$('#modal:not(.hidden)') && ['rail', 'coverflow', 'cinema', 'constellation', 'crate', 'terminal', 'comic', 'caseboard', 'marquee', 'screening', 'collection', 'gallery'].indexOf(sh) < 0;
     // Only touch the page's class when it changes (each change restyles the whole page).
     if (!!on !== PEEK.shown) { PEEK.shown = !!on; document.body.classList.toggle('peeking', !!on); }
     clearTimeout(PEEK.t);
@@ -731,7 +731,9 @@
     t.innerHTML = h; return t;
   }
   // ---- Shared engine for the round-3 shells ----------------------------------------------------
-  var SHELL_FONTS = { 'sh-const': 'Cormorant+Garamond:ital,wght@0,500;0,700;1,500', 'sh-crate': 'Archivo+Black', 'sh-term': 'IBM+Plex+Mono:wght@400;600', 'sh-comic': 'Bangers', 'sh-case': 'Special+Elite&family=Permanent+Marker' };
+  var SHELL_FONTS = { 'pv-premiere': 'Cormorant+Garamond:ital,wght@0,600;1,500', 'pv-velvet': 'Cormorant+Garamond:ital,wght@0,700;1,500', 'pv-scope': 'Unbounded:wght@800&family=JetBrains+Mono:wght@500',
+    'sh-marq': 'Playfair+Display:wght@800&family=Space+Grotesk:wght@700', 'sh-screen': 'Cormorant+Garamond:wght@600', 'sh-coll': 'Cormorant+Garamond:ital,wght@0,700;1,500&family=JetBrains+Mono:wght@500', 'sh-gall': 'Cormorant+Garamond:wght@700',
+    'sh-const': 'Cormorant+Garamond:ital,wght@0,500;0,700;1,500', 'sh-crate': 'Archivo+Black', 'sh-term': 'IBM+Plex+Mono:wght@400;600', 'sh-comic': 'Bangers', 'sh-case': 'Special+Elite&family=Permanent+Marker' };
   function shellFont(cls) {
     var id = 'font-' + cls; if (!SHELL_FONTS[cls] || document.getElementById(id)) return;
     var l = document.createElement('link'); l.id = id; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=' + SHELL_FONTS[cls] + '&display=swap'; document.head.appendChild(l);
@@ -789,6 +791,84 @@
     var box = q(st, sel); if (!box) return;
     box.innerHTML = st.defs.map(function (d, j) { return '<span class="' + (j === st.r ? 'on' : Math.abs(j - st.r) === 1 ? 'near' : 'far') + '">' + esc(d.title) + '</span>'; }).join('');
   }
+
+  // ---- Premium: Marquee, Screening Room, Collection, Gallery ----
+  function metaLine(m, f) { return [yearOf(m, f), f && f.runtime, genresOf(m, f), (f && f.imdbRating) || m.imdbRating ? '★ ' + ((f && f.imdbRating) || m.imdbRating) : ''].filter(Boolean).join(' · '); }
+  function bgUrl(u) { return u ? 'url("' + String(u).replace(/"/g, '%22') + '")' : ''; }
+  // Marquee: an art-deco picture house. The lit board shows what's on; framed posters underneath.
+  var MARQ = {
+    max: 20,
+    frame: '<div class="mq-deco"></div><div class="mq-top"><span>NEXUS PICTURE HOUSE</span><span class="mq-row"></span></div>' +
+      '<div class="mq-board"><i class="mq-bulbs t"></i><i class="mq-bulbs b"></i><div class="mq-now">NOW SHOWING</div><div class="mq-l1"></div><div class="mq-l2"></div><div class="mq-l3"></div></div>' +
+      '<div class="mq-shelf"><div class="mq-track"></div></div><div class="mq-desc"></div>' +
+      '<div class="mq-hint">◀ ▶ programme · ▲ ▼ next showing · OK open · ▶ play</div>',
+    rows: function (st) { setText(st, '.mq-row', st.defs[st.r].title.toUpperCase()); },
+    paint: function (st, rowChanged) {
+      var tr = q(st, '.mq-track');
+      if (rowChanged) tr.innerHTML = st.items.map(function (x) { var m = x.meta || x; return '<div class="mq-f"><div class="mq-p" style="background-image:' + esc(bgUrl(m.poster)) + '"></div><span>' + esc(m.name) + '</span></div>'; }).join('');
+      var kids = tr.children; for (var k = 0; k < kids.length; k++) kids[k].classList.toggle('on', k === st.i);
+      tr.style.transform = 'translate3d(' + (960 - 130 - st.i * 300) + 'px,0,0)';
+      var m = st.cur(); if (!m) return;
+      var nx = st.items.slice(st.i + 1, st.i + 3).map(function (x) { return (x.meta || x).name; });
+      setText(st, '.mq-l1', m.name.toUpperCase()); setText(st, '.mq-l2', (nx[0] || '').toUpperCase()); setText(st, '.mq-l3', (nx[1] || '').toUpperCase());
+      setText(st, '.mq-desc', [metaLine(m), m.description].filter(Boolean).join('  —  '));
+    },
+    full: function (st, m, f) { setText(st, '.mq-desc', [metaLine(m, f), f.description || m.description].filter(Boolean).join('  —  ')); }
+  };
+  // Screening Room: your own cinema. The title plays on the screen above the seats; the programme is the row.
+  var SEATS = (function () { var h = ''; [[700, 11, 150], [810, 10, 172], [930, 9, 200]].forEach(function (r) { for (var i = 0; i < r[1]; i++) h += '<i style="left:' + Math.round(960 - r[1] * r[2] / 2 + i * r[2] + 10) + 'px;top:' + r[0] + 'px;width:' + (r[2] - 20) + 'px"></i>'; }); return h; })();
+  var SCREEN = {
+    max: 20,
+    frame: '<div class="sr-glow"></div><div class="sr-screen"><div class="sr-art a"></div><div class="sr-art b"></div><div class="sr-shade"></div><div class="sr-name"></div><div class="sr-meta"></div></div>' +
+      '<div class="sr-left"><b>Nexus</b><div class="sr-rows"></div></div><div class="sr-prog"><small>PROGRAMME</small><div class="sr-list"></div></div><div class="sr-seats">' + SEATS + '</div>' +
+      '<div class="sr-desc"></div>',
+    rows: function (st) { rowNames(st, '.sr-rows'); },
+    paint: function (st) {
+      var m = st.cur(); if (!m) return;
+      var a = q(st, '.sr-art.a'), b = q(st, '.sr-art.b'), front = a.classList.contains('on') ? b : a;
+      front.style.backgroundImage = bgUrl(artOf(m)); front.classList.add('on'); (front === a ? b : a).classList.remove('on');
+      setText(st, '.sr-name', m.name); setText(st, '.sr-meta', metaLine(m)); setText(st, '.sr-desc', m.description);
+      q(st, '.sr-list').innerHTML = st.items.slice(st.i, st.i + 5).map(function (x, j) { var n = x.meta || x; return '<div class="' + (j ? '' : 'on') + '"><b>' + esc(n.name) + '</b><span>' + esc(j ? yearOf(n) : 'Now showing') + '</span></div>'; }).join('');
+    },
+    full: function (st, m, f) { setText(st, '.sr-meta', metaLine(m, f)); setText(st, '.sr-desc', f.description || m.description); }
+  };
+  // Collection: numbered spines on a shelf; the one you're on is pulled out to show its cover.
+  function specNo(id) { var h = 0; String(id).split('').forEach(function (c) { h = (h * 31 + c.charCodeAt(0)) % 9000; }); return ('000' + (h + 100)).slice(-4); }
+  var COLL = {
+    max: 24,
+    frame: '<div class="co-top"><b>Nexus <i>Collection</i></b><div class="co-rows"></div></div>' +
+      '<div class="co-side"><div class="co-no"></div><div class="co-name"></div><div class="co-desc"></div><div class="co-meta"></div><div class="co-hint">OK  OPEN     ▶  PLAY     ▲ ▼  NEXT SHELF</div></div>' +
+      '<div class="co-shelf"><div class="co-track"></div></div><div class="co-plank"></div>',
+    rows: function (st) { rowNames(st, '.co-rows'); },
+    paint: function (st, rowChanged) {
+      var tr = q(st, '.co-track');
+      if (rowChanged) tr.innerHTML = st.items.map(function (x) { var m = x.meta || x; return '<div class="co-s" style="background-image:' + esc(bgUrl(m.poster)) + '"><em>' + specNo(m.id) + '</em><span>' + esc(m.name) + '</span><div class="co-card"><div class="co-cov" style="background-image:' + esc(bgUrl(m.poster)) + '"></div><small>No. ' + specNo(m.id) + '</small><b>' + esc(m.name) + '</b></div></div>'; }).join('');
+      var kids = tr.children; for (var k = 0; k < kids.length; k++) kids[k].classList.toggle('on', k === st.i);
+      tr.style.transform = 'translate3d(' + (-Math.max(0, st.i - 2) * 78) + 'px,0,0)';
+      var m = st.cur(); if (!m) return;
+      setText(st, '.co-no', 'THE NEXUS COLLECTION · No. ' + specNo(m.id)); setText(st, '.co-name', m.name);
+      setText(st, '.co-desc', m.description); setText(st, '.co-meta', metaLine(m).toUpperCase());
+    },
+    full: function (st, m, f) { setText(st, '.co-desc', f.description || m.description); setText(st, '.co-meta', metaLine(m, f).toUpperCase()); }
+  };
+  // Gallery: titles hung as framed art under picture lights, with a museum label for the one you're on.
+  var GALL = {
+    max: 20,
+    frame: '<div class="ga-wall"></div><div class="ga-floor"></div><div class="ga-top"><b>NEXUS</b><span class="ga-room"></span></div>' +
+      '<div class="ga-track"></div><div class="ga-label"><b class="ga-name"></b><small class="ga-meta"></small><p class="ga-desc"></p><em>OK  OPEN    ▶  PLAY</em></div>' +
+      '<div class="ga-hint">◀ ▶ next piece · ▲ ▼ next room</div>',
+    rows: function (st) { setText(st, '.ga-room', 'Room ' + (st.r + 1) + ' · ' + st.defs[st.r].title); },
+    paint: function (st, rowChanged) {
+      var tr = q(st, '.ga-track');
+      if (rowChanged) tr.innerHTML = st.items.map(function (x) { var m = x.meta || x; return '<div class="ga-p"><i class="ga-lamp"></i><div class="ga-fr"><div class="ga-mat"><div class="ga-img" style="background-image:' + esc(bgUrl(m.poster)) + '"></div></div></div></div>'; }).join('');
+      var kids = tr.children; for (var k = 0; k < kids.length; k++) kids[k].classList.toggle('on', k === st.i);
+      tr.style.transform = 'translate3d(' + (960 - 190 - st.i * 380) + 'px,0,0)';
+      var m = st.cur(); if (!m) return;
+      setText(st, '.ga-name', m.name); setText(st, '.ga-meta', metaLine(m).toUpperCase()); setText(st, '.ga-desc', m.description);
+      var lb = q(st, '.ga-label'); lb.classList.remove('in'); void lb.offsetWidth; lb.classList.add('in');
+    },
+    full: function (st, m, f) { setText(st, '.ga-meta', metaLine(m, f).toUpperCase()); setText(st, '.ga-desc', f.description || m.description); }
+  };
 
   // 1 · Constellation: the row is a constellation of stars; the one you're on blooms into a card.
   var CONST = {
@@ -973,9 +1053,11 @@
       var md = (S.theme && S.theme.media || {}), centered = md.cinema === 'center', wide = md.cards !== 'poster';
       // Lite themes (media.art false): no full-screen artwork, just the theme's background colour, so it's quicker.
       var noArt = md.art === false;
-      var cn = el('div', 'cin' + (centered ? ' center' : '') + (wide ? ' wide' : ' tall') + (noArt ? ' noart' : '')); v.appendChild(cn);
-      cn.innerHTML = '<div class="cbg a"></div><div class="cbg b"></div><div class="cshade"></div>' +
-        '<div class="cinfo"><img class="clogo"><div class="ctitle"></div><div class="cmeta"></div><div class="cdesc"></div><div class="chint">OK  More info     ▶  Play</div></div>' +
+      // Premium looks (Premiere, Obsidian, Velvet, Scope): the same layout, dressed differently.
+      var vr = md.variant ? 'pv-' + md.variant : ''; if (vr) shellFont(vr);
+      var cn = el('div', 'cin' + (centered ? ' center' : '') + (wide ? ' wide' : ' tall') + (noArt ? ' noart' : '') + (vr ? ' ' + vr : '')); v.appendChild(cn);
+      cn.innerHTML = '<div class="cbg a"></div><div class="cbg b"></div><div class="cshade"></div><div class="cframe"></div>' +
+        '<div class="cinfo"><div class="ceyebrow"></div><img class="clogo"><div class="ctitle"></div><div class="cmeta"></div><div class="cdesc"></div><div class="chint">OK  More info     ▶  Play</div></div>' +
         '<div class="crow"><div class="cname"><b></b><span class="cup"></span><span class="cdown"></span></div><div class="ctrack"></div></div>' +
         (md.rowList ? '<div class="clist"></div>' : '');
       var stage = el('div', 'cstage'); stage.setAttribute('data-f', ''); stage.id = 'cin-stage'; cn.appendChild(stage);
@@ -1018,6 +1100,7 @@
       function load(nr) {
         r = nr; i = 0; shownId = shownId;
         $('.cname b', cn).textContent = defs[r].title;
+        $('.ceyebrow', cn).textContent = defs[r].title;
         $('.cup', cn).textContent = defs[r - 1] ? '▲ ' + defs[r - 1].title : '';
         $('.cdown', cn).textContent = defs[r + 1] ? '▼ ' + defs[r + 1].title : '';
         // Row names: the current one always sits in the same spot in white, the rows above and below in
@@ -1056,6 +1139,10 @@
     // ---- Round 3: five more ways to browse. Each is one focus point that owns the D-pad:
     // ◀ ▶ = titles in the row, ▲ ▼ = the row (Terminal swaps these, like a file list), OK = open, ▶‖ = play.
     constellation: function (v, sc, inner, defs) { themedShell(v, sc, defs, 'sh-const', CONST); },
+    marquee: function (v, sc, inner, defs) { themedShell(v, sc, defs, 'sh-marq', MARQ); },
+    screening: function (v, sc, inner, defs) { themedShell(v, sc, defs, 'sh-screen', SCREEN); },
+    collection: function (v, sc, inner, defs) { themedShell(v, sc, defs, 'sh-coll', COLL); },
+    gallery: function (v, sc, inner, defs) { themedShell(v, sc, defs, 'sh-gall', GALL); },
     crate: function (v, sc, inner, defs) { themedShell(v, sc, defs, 'sh-crate', CRATE); },
     terminal: function (v, sc, inner, defs) { themedShell(v, sc, defs, 'sh-term', TERM); },
     comic: function (v, sc, inner, defs) { themedShell(v, sc, defs, 'sh-comic', COMIC); },
@@ -3027,7 +3114,7 @@
 
   // ---- Start ------------------------------------------------------------------------------------
   // Six themes now. Nexus is the default; a TV still on a theme that was removed moves to Nexus.
-  var KEPT_THEMES = ['Nexus', 'Classic', 'Crimson-Cinema', 'Crimson-Spotlight', 'Crimson-Channels', 'Crimson-Cinema-Lite', 'Crimson-Spotlight-Lite', 'Crimson-Channels-Lite', 'Record-Crate', 'Late-Night-Guide', 'Holo-Deck', 'The-Weekly', 'Constellation'];
+  var KEPT_THEMES = ['Nexus', 'Classic', 'Crimson-Cinema', 'Crimson-Spotlight', 'Crimson-Channels', 'Crimson-Cinema-Lite', 'Crimson-Spotlight-Lite', 'Crimson-Channels-Lite', 'Premiere', 'Obsidian', 'Velvet', 'Scope', 'Marquee', 'Screening-Room', 'Collection', 'Gallery', 'Record-Crate', 'Late-Night-Guide', 'Holo-Deck', 'The-Weekly', 'Constellation'];
   if (!S.theme || (S.theme.folder && KEPT_THEMES.indexOf(S.theme.folder) < 0)) setTheme(NEXUS_THEME);
   else applyTheme(S.theme);
   // Pick up changes to the theme you use (its author may have improved it).
@@ -3058,6 +3145,8 @@
       var img = v.querySelector('img'); if (img && img.complete && img.naturalWidth) return true;
       // Rows are on screen and their pictures are on the way: good enough after a moment.
       if (v.querySelectorAll('img').length > 3 && Date.now() - t0 > 1500) return true;
+      // Theme layouts that draw pictures as backgrounds: their stage is up.
+      if (v.querySelector('.tsh .cstage') && Date.now() - t0 > 1500) return true;
       return v.querySelectorAll('[data-f]').length > 6 && Date.now() - t0 > 2500;
     }
     if (window.MutationObserver) {
