@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.6';
+  var VERSION = window.NX_CODE_VERSION || '0.7.7';
   // Fire TV: this same app runs inside the Nexus Fire TV shell, which plays video natively and updates the code.
   var NXA = window.NXAndroid || null;
   // The layout is 1920x1080; Fire TV's web view is usually 960x540 (or other sizes): scale it to fill the screen.
@@ -2588,6 +2588,32 @@
   if (S.theme && S.theme.folder) setTimeout(function () {
     themeList().then(function (list) { var t = list.filter(function (x) { return x.folder === S.theme.folder; })[0]; if (t) setTheme(t); }, function () {});
   }, 4000);
+  // Loading screen: shown by index.html from the first moment; fades once Home has something to show.
+  (function () {
+    var sp = document.getElementById('splash'); if (!sp) return;
+    var ver = document.getElementById('splashVer'); if (ver) ver.textContent = 'v' + VERSION;
+    // Inside the Fire TV app the whole page is scaled, so the loading screen mustn't be scaled twice.
+    if (NXA) sp.style.transform = '';
+    var t0 = Date.now(), done = false, mo = null;
+    function hide() {
+      if (done) return; done = true; if (mo) mo.disconnect();
+      setTimeout(function () { sp.classList.add('out'); setTimeout(function () { if (sp.parentNode) sp.parentNode.removeChild(sp); }, 500); }, Math.max(0, 700 - (Date.now() - t0)));
+    }
+    function ready() {
+      var v = document.getElementById('view'); if (!v) return false;
+      // A poster or picture has arrived, or the page has rows but no pictures (offline, empty library).
+      var img = v.querySelector('img'); if (img && img.complete && img.naturalWidth) return true;
+      return v.querySelectorAll('[data-f]').length > 6 && Date.now() - t0 > 2500;
+    }
+    if (window.MutationObserver) {
+      mo = new MutationObserver(function () { if (ready()) hide(); });
+      mo.observe(document.getElementById('view'), { childList: true, subtree: true });
+    }
+    document.addEventListener('load', function (e) { if (e.target && e.target.tagName === 'IMG' && ready()) hide(); }, true);
+    var poll = setInterval(function () { if (done) return clearInterval(poll); if (ready()) hide(); }, 250);
+    setTimeout(hide, 8000); // never keep anyone waiting longer than this
+    window.NX_SPLASH_HIDE = hide;
+  })();
   stack = [{ view: 'home', params: {} }];
   render();
   if (S.auth.authKey) sync().then(function () { if (stack.length === 1 && stack[0].view === 'home') render(true); }).catch(function (e) { report('stremio', 'Stremio sync failed: ' + e.message); });
