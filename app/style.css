@@ -781,3 +781,4 @@ body.fx-frame .tab.on{background:#141414;color:#F4EEE2}
 .ga-label p{margin:0;font-size:15px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .ga-label em{display:block;margin-top:10px;font-style:normal;font-weight:700;font-size:13px;letter-spacing:.12em}
 .ga-hint{position:absolute;left:80px;bottom:26px;font-size:16px;color:rgba(233,226,212,.4)}
+.supstate{font-size:15px;opacity:.75;margin-top:6px}
