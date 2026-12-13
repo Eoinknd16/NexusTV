@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.7';
+  var VERSION = window.NX_CODE_VERSION || '0.7.8';
   // Fire TV: this same app runs inside the Nexus Fire TV shell, which plays video natively and updates the code.
   var NXA = window.NXAndroid || null;
   // The layout is 1920x1080; Fire TV's web view is usually 960x540 (or other sizes): scale it to fill the screen.
@@ -910,7 +910,9 @@
     cinema: function (v, sc, inner, defs) {
       sc.remove();
       var md = (S.theme && S.theme.media || {}), centered = md.cinema === 'center', wide = md.cards !== 'poster';
-      var cn = el('div', 'cin' + (centered ? ' center' : '') + (wide ? ' wide' : ' tall')); v.appendChild(cn);
+      // Lite themes (media.art false): no full-screen artwork, just the theme's background colour, so it's quicker.
+      var noArt = md.art === false;
+      var cn = el('div', 'cin' + (centered ? ' center' : '') + (wide ? ' wide' : ' tall') + (noArt ? ' noart' : '')); v.appendChild(cn);
       cn.innerHTML = '<div class="cbg a"></div><div class="cbg b"></div><div class="cshade"></div>' +
         '<div class="cinfo"><img class="clogo"><div class="ctitle"></div><div class="cmeta"></div><div class="cdesc"></div><div class="chint">OK  More info     ▶  Play</div></div>' +
         '<div class="crow"><div class="cname"><b></b><span class="cup"></span><span class="cdown"></span></div><div class="ctrack"></div></div>' +
@@ -931,7 +933,7 @@
       function show() {
         var m = cur(); if (!m || m.id === shownId) return; shownId = m.id;
         var a = $('.cbg.a', cn), b = $('.cbg.b', cn), front = a.classList.contains('on') ? b : a;
-        front.style.backgroundImage = 'url("' + artOf(m) + '")'; front.classList.add('on'); (front === a ? b : a).classList.remove('on');
+        if (!noArt) { front.style.backgroundImage = 'url("' + artOf(m) + '")'; front.classList.add('on'); (front === a ? b : a).classList.remove('on'); }
         var logo = $('.clogo', cn), title = $('.ctitle', cn);
         title.textContent = m.name; title.style.display = 'none'; logo.style.display = 'none';
         if (/^tt/.test(m.id)) { logo.onload = function () { logo.style.display = ''; }; logo.onerror = function () { title.style.display = ''; }; logo.src = 'https://images.metahub.space/logo/medium/' + m.id + '/img'; }
@@ -2581,7 +2583,7 @@
 
   // ---- Start ------------------------------------------------------------------------------------
   // Six themes now. Nexus is the default; a TV still on a theme that was removed moves to Nexus.
-  var KEPT_THEMES = ['Nexus', 'Classic', 'Crimson-Cinema', 'Crimson-Spotlight', 'Crimson-Channels', 'Record-Crate', 'Late-Night-Guide', 'Holo-Deck', 'The-Weekly', 'Constellation'];
+  var KEPT_THEMES = ['Nexus', 'Classic', 'Crimson-Cinema', 'Crimson-Spotlight', 'Crimson-Channels', 'Crimson-Cinema-Lite', 'Crimson-Spotlight-Lite', 'Crimson-Channels-Lite', 'Record-Crate', 'Late-Night-Guide', 'Holo-Deck', 'The-Weekly', 'Constellation'];
   if (!S.theme || (S.theme.folder && KEPT_THEMES.indexOf(S.theme.folder) < 0)) setTheme(NEXUS_THEME);
   else applyTheme(S.theme);
   // Pick up changes to the theme you use (its author may have improved it).
