@@ -30,8 +30,8 @@ function save() {
 const now = () => Date.now();
 const rid = (n = 12) => crypto.randomBytes(n).toString('base64url');
 // Phone remote control (paired phones) may only send these.
-const CONTROL = new Set(['status', 'key', 'openTitle', 'playTitle', 'play', 'pause', 'togglePause', 'seek', 'stop', 'subtitles']);
-const COMMANDS = new Set(['play', 'pause', 'togglePause', 'seek', 'stop', 'playTitle', 'subtitles', 'status', 'message', 'resync', 'addAddon', 'removeAddon', 'setSetting', 'clearCache', 'resetApp', 'restart', 'checkUpdate', 'key', 'sendLogs', 'openTitle']);
+const CONTROL = new Set(['status', 'key', 'openTitle', 'playTitle', 'play', 'pause', 'togglePause', 'seek', 'stop', 'subtitles', 'iptvAdd']);
+const COMMANDS = new Set(['play', 'pause', 'togglePause', 'seek', 'stop', 'playTitle', 'subtitles', 'status', 'message', 'resync', 'addAddon', 'removeAddon', 'setSetting', 'clearCache', 'resetApp', 'restart', 'checkUpdate', 'key', 'sendLogs', 'openTitle', 'iptvAdd']);
 
 function send(res, code, body, type = 'application/json') {
   const data = type === 'application/json' ? JSON.stringify(body) : body;
@@ -114,6 +114,9 @@ async function handle(req, res) {
     if (b.status && typeof b.status === 'object') { d.status = b.status; d.statusAt = now(); d.version = b.status.version || d.version; }
     if (Array.isArray(b.errors) && b.errors.length) d.errors = trim(d.errors.concat(b.errors.slice(0, 50).map((e) => ({ at: now(), ...e }))), 100);
     if (Array.isArray(b.logs) && b.logs.length) d.logs = trim(d.logs.concat(b.logs.slice(0, 500)), 600);
+    // "Ask for help", pressed by someone at the TV: the one time a TV speaks up on its own.
+    if (b.help && typeof b.help === 'object') { d.helpAt = now(); d.helpNote = String(b.help.note || '').slice(0, 300); d.helpDone = false; }
+    if (b.helpCancel) d.helpDone = true;
     (b.results || []).forEach((r) => {
       const c = d.commands.find((x) => x.id === r.id);
       if (c) { c.doneAt = now(); c.ok = !!r.ok; c.result = String(r.message || '').slice(0, 500); }

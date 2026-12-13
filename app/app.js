@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.6.2';
+  var VERSION = window.NX_CODE_VERSION || '0.7.0';
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -243,7 +243,7 @@
   // ---- Theme options: every theme can be tuned (its own variants first, then the common ones) ----
   function swatch(label, hex) { return { label: label, swatch: hex, patch: { colors: { accent: hex } } }; }
   var COMMON_OPTIONS = [
-    { id: 'shell', label: 'How you browse', choices: [{ label: 'Classic rows', patch: { media: { shell: null } } }, { label: 'Cinema (full-screen art)', patch: { media: { shell: 'cinema' } } }, { label: 'Side menu + wall', patch: { media: { shell: 'rail' } } }, { label: 'Cover-flow', patch: { media: { shell: 'coverflow' } } }, { label: 'TV guide', patch: { media: { shell: 'guide' } } }, { label: 'Magazine', patch: { media: { shell: 'magazine' } } }, { label: 'Constellation', patch: { media: { shell: 'constellation' } } }, { label: 'Record crate', patch: { media: { shell: 'crate' } } }, { label: 'Terminal', patch: { media: { shell: 'terminal' } } }, { label: 'Comic panels', patch: { media: { shell: 'comic' } } }, { label: 'Case board', patch: { media: { shell: 'caseboard' } } }] },
+    { id: 'shell', label: 'How you browse', choices: [{ label: 'Nexus (full-screen art)', patch: { media: { shell: 'cinema' } } }, { label: 'Record crate', patch: { media: { shell: 'crate' } } }, { label: 'TV guide', patch: { media: { shell: 'guide' } } }, { label: 'Cover-flow', patch: { media: { shell: 'coverflow' } } }, { label: 'Magazine', patch: { media: { shell: 'magazine' } } }, { label: 'Constellation', patch: { media: { shell: 'constellation' } } }] },
     { id: 'accent', label: 'Highlight colour', choices: [swatch('Red', '#E50914'), swatch('Blue', '#3D8BFF'), swatch('Cyan', '#40E0FF'), swatch('Green', '#3DDC97'), swatch('Gold', '#D4AF37'), swatch('Pink', '#FF5CA8'), swatch('Purple', '#A06BFF'), swatch('White', '#F5F5F7')] },
     { id: 'layout', label: 'Top of the screen', choices: [{ label: 'Featured banner', patch: { media: { layout: 'hero' } } }, { label: 'Rows only', patch: { media: { layout: 'rows' } } }] },
     { id: 'cards', label: 'Cards', choices: [{ label: 'Posters', patch: { media: { cards: 'poster' } } }, { label: 'Wide artwork', patch: { media: { cards: 'landscape' } } }, { label: 'Compact', patch: { media: { cards: 'compact' } } }] },
@@ -271,6 +271,13 @@
     themeOptions(t).forEach(function (o) { var c = o.choices[picks[o.id]]; if (c) out = merge(out, c.patch || {}); });
     return out;
   }
+  // The built-in default, the same as the Nexus theme in the themes repo (so it works offline).
+  var NEXUS_THEME = {
+    folder: 'Nexus', name: 'Nexus', backdrop: 'plain', font: 'Outfit',
+    colors: { bg: '#050507', surface: '#121218', panel: '#1A1A22', accent: '#E50914', accent2: '#7A5CFF', text: '#FFFFFF', muted: '#A9A9B2' },
+    media: { shell: 'cinema', cards: 'landscape', posterRadius: 14, focus: 'ring', titles: true, header: 'pills', transition: 'rise', rowTitle: 'bold' },
+    options: [],
+  };
   function setTheme(t) {
     // Keep the theme as published (to re-tune later) and what's showing.
     S.themeBase = t ? { folder: t.folder, name: t.name, colors: t.colors, hero: t.hero, backdrop: t.backdrop, media: t.media, font: t.font, options: t.options } : null;
@@ -536,7 +543,7 @@
     }, 30);
   }
   function renderTabs(show) {
-    var TABS = browseTypes().map(function (t) { return [t, typeLabel(t)]; }).concat([['library', 'Library']], S.iptv && S.iptv.on ? [['live', 'Live TV']] : [], [['search', 'Search'], ['settings', 'Settings']]);
+    var TABS = browseTypes().map(function (t) { return [t, typeLabel(t)]; }).concat([['library', 'Library']], S.iptv && S.iptv.on ? [['live', 'Live TV']] : [], [['settings', 'Settings']]);
     var n = $('#tabs'); n.innerHTML = '';
     var top = stack[stack.length - 1];
     var cur = top.view === 'home' ? S.tab : top.view;
@@ -1491,7 +1498,7 @@
 
     // Theme: the same community themes as the PC and phone apps.
     var tp = el('div', 'panel'); inner.appendChild(tp);
-    tp.innerHTML = '<h3>Theme</h3><p>Themes shared by Nexus users (the same ones as on the PC and phone). Current: <b>' + esc(S.theme && S.theme.name || 'Nexus') + '</b></p>';
+    tp.innerHTML = '<h3>Theme</h3><p>The same six themes as on the PC and phone. Current: <b>' + esc(S.theme && S.theme.name || 'Nexus') + '</b></p>';
     var tg = el('div', 'themes'); tp.appendChild(tg);
     function themeBtn(t, label) {
       var b = el('div', 'theme' + ((S.theme && S.theme.folder) === (t && t.folder) ? ' on' : ''));
@@ -1502,10 +1509,9 @@
       b.onclick = function () { setTheme(t); toast('Theme: ' + label); var id = b.id; render(); setTimeout(function () { var e = $('#' + id); if (e) setFocus(e); }, 60); };
       tg.appendChild(b);
     }
-    themeBtn(null, 'Nexus (default)');
-    // Made for this screen first (movies & TV themes), then the rest.
+    themeBtn(NEXUS_THEME, 'Nexus (default)');
     themeList().then(function (list) {
-      list.filter(function (t) { return (t.platforms || ['samsung']).indexOf('samsung') >= 0; })
+      list.filter(function (t) { return t.folder !== 'Nexus' && (t.platforms || ['samsung']).indexOf('samsung') >= 0; })
         .sort(function (a, b) { return (b.category === 'media') - (a.category === 'media'); })
         .forEach(function (t) { themeBtn(t, t.name + (t.author && t.author !== 'Nexus' ? ' · ' + t.author : '')); });
     },
@@ -1584,11 +1590,68 @@
     var ap = el('p', '', 'Play automatically: skip the list of sources and start the one you used last time for that show, or the first one (in your Stremio order).');
     pl.appendChild(ap);
     pl.appendChild(button(S.autoSource ? 'Play automatically: On' : 'Play automatically: Off', S.autoSource, function () { S.autoSource = !S.autoSource; save('autoSource', S.autoSource); render(true); }));
+    var hp = el('div', 'panel'); inner.appendChild(hp);
+    hp.innerHTML = '<h3>Help</h3><p>Something not working? Ask for help and Eoin gets a message. He can look at this TV and fix it from his phone. Nothing is sent from this TV unless you ask.</p>';
+    hp.appendChild(button(Sup.help ? 'Help is on the way' : 'Ask for help', true, function () { go('help'); }));
     var ab = el('div', 'panel'); inner.appendChild(ab);
     ab.innerHTML = '<h3>About</h3><p>Nexus TV ' + VERSION + ' for Samsung (TizenBrew). It updates itself: new versions load automatically from GitHub.</p>';
     var clr = button('Clear watch progress', false, function () { S.progress = {}; save('progress', {}); toast('Cleared'); });
     ab.appendChild(clr);
+    settingsSidebar(v, sc, inner);
   };
+  // Settings: categories down the left (like the PC and phone), only the chosen one on the right.
+  var SET_CATS = [['Look & themes', /^(Theme|Customise|Home rows)/], ['Stremio account', /^(Stremio account|Addons)/], ['Live TV', /^Live TV/],
+    ['Playback', /^Playback/], ['Remote & phone', /^Control from your phone/], ['Help', /^Help/], ['About', /^(Nexus TV|About)/]];
+  function settingsSidebar(v, sc, inner) {
+    var panels = Array.prototype.slice.call(inner.children);
+    panels.forEach(function (pn) {
+      var h = pn.querySelector('h3'), t = h ? h.textContent : '';
+      pn._cat = 0; SET_CATS.forEach(function (c, i) { if (c[1].test(t)) pn._cat = i; });
+    });
+    var wrap = el('div', 'set-wrap'), nav = el('div', 'set-nav');
+    v.removeChild(sc); wrap.appendChild(nav); wrap.appendChild(sc); v.appendChild(wrap);
+    var items = [];
+    function show(i) {
+      S.setCat = i;
+      panels.forEach(function (pn) { pn.style.display = pn._cat === i ? '' : 'none'; });
+      items.forEach(function (it, j) { it.classList.toggle('on', j === i); });
+      inner._y = 0; inner.style.transform = '';
+    }
+    SET_CATS.forEach(function (c, i) {
+      var it = el('div', 'set-item', c[0]); it.setAttribute('data-f', ''); it.id = 'set-cat-' + i;
+      it.onfocusin2 = function () { if (S.setCat !== i) show(i); };
+      it.onclick = function () { show(i); var f = Array.prototype.filter.call(inner.querySelectorAll('[data-f]'), function (x) { return x.offsetParent !== null; })[0]; if (f) setFocus(f); };
+      nav.appendChild(it); items.push(it);
+    });
+    show(S.setCat || 0);
+  }
+  // Help: what someone at the TV sees after asking. The request goes out with the next support check.
+  VIEWS.help = function (v) {
+    if (!Sup.help) { Sup.help = { at: Date.now() }; Sup.helpSend = true; Sup.wake = true; slog('Asked for help'); }
+    var t = new Date(Sup.help.at), hh = (t.getHours() < 10 ? '0' : '') + t.getHours() + ':' + (t.getMinutes() < 10 ? '0' : '') + t.getMinutes();
+    var h = el('div', 'helpview');
+    h.innerHTML = '<div class="hi">?</div><h2>Help is on the way</h2><p>Eoin has been sent a message. He can look at this TV and fix it from his phone. You don\'t need to do anything else.</p>' +
+      '<div class="state"><i></i>Waiting for Eoin · asked at ' + hh + '</div>';
+    var row = el('div', 'dbtns');
+    row.appendChild(button('Back to what I was watching', true, function () { back(); }));
+    row.appendChild(button('Cancel the request', false, function () { Sup.help = null; Sup.helpCancel = true; Sup.wake = true; toast('Request cancelled'); back(); }));
+    h.appendChild(row); v.appendChild(h);
+    setTimeout(function () { setFocus(row.firstChild); }, 60);
+  };
+  // Blue button: a quick panel from anywhere (help is always one press away).
+  function quickPanel() {
+    if ($('.qpanel')) return;
+    var d = el('div', 'dialog qpanel');
+    d.appendChild(el('h3', '', 'NEXUS'));
+    [['Home', function () { stack = [{ view: 'home', params: {} }]; render(); }],
+     ['Search', function () { stack = [{ view: 'home', params: {} }]; go('search'); }]]
+      .concat(S.iptv && S.iptv.on ? [['Live TV', function () { S.tab = 'live'; save('tab', 'live'); stack = [{ view: 'home', params: {} }]; render(); }]] : [])
+      .concat([['Settings', function () { stack = [{ view: 'home', params: {} }]; go('settings'); }]])
+      .forEach(function (o) { d.appendChild(button(o[0], false, function () { closeModal(); o[1](); })); });
+    var help = button(Sup.help ? 'Help is on the way' : 'Something not working? Ask for help', true, function () { closeModal(); go('help'); });
+    help.classList.add('help'); d.appendChild(help);
+    showModal(d);
+  }
 
   // ---- Modal ------------------------------------------------------------------------------------
   var modalPrevFocus = null;
@@ -2152,6 +2215,9 @@
       if (errors.length) body.errors = errors;
       if (results.length) body.results = results;
       if (logs.length) body.logs = logs;
+      // Someone pressed "Ask for help": say so, with what the TV is doing so Eoin can see straight away.
+      if (Sup.helpSend) { Sup.helpSend = false; body.help = { note: 'Asked for help on the TV' }; body.status = supStatus(); }
+      if (Sup.helpCancel) { Sup.helpCancel = false; body.helpCancel = true; }
       return supPost('/api/device/wait', body, token)
         .catch(function (e) { Sup.errors = errors.concat(Sup.errors); Sup.results = results.concat(Sup.results); if (sendStatus) Sup.wantStatus = true; if (e.code === 401) { delete Sup.sup.token; save('sup', Sup.sup); } throw e; });
     }).then(function (j) {
@@ -2304,7 +2370,7 @@
   // ---- Keys -------------------------------------------------------------------------------------
   try {
     ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaFastForward', 'MediaRewind', 'MediaStop'].forEach(function (k) { tizen.tvinputdevice.registerKey(k); });
-    ['ChannelUp', 'ChannelDown', 'Info', 'PreviousChannel', 'ColorF0Red', 'ColorF2Yellow', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].forEach(function (k) { try { tizen.tvinputdevice.registerKey(k); } catch (e) {} });
+    ['ChannelUp', 'ChannelDown', 'Info', 'PreviousChannel', 'ColorF0Red', 'ColorF1Green', 'ColorF2Yellow', 'ColorF3Blue', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].forEach(function (k) { try { tizen.tvinputdevice.registerKey(k); } catch (e) {} });
   } catch (e) {}
   var KEYQ = { dir: null, raf: 0, auto: true };
   var raf = window.requestAnimationFrame ? window.requestAnimationFrame.bind(window) : function (f) { return setTimeout(f, 16); };
@@ -2333,7 +2399,9 @@
       if (!KEYQ.raf) KEYQ.raf = raf(function () { KEYQ.raf = 0; var d = KEYQ.dir; KEYQ.dir = null; if (d) move(d); });
       return;
     }
-    if (k === 13) { e.preventDefault(); if (F.cur) F.cur.click(); }
+    if (k === 13) { e.preventDefault(); if (F.cur) F.cur.click(); return; }
+    if (k === 406 && $('#modal').classList.contains('hidden')) { e.preventDefault(); quickPanel(); return; }
+    if (k === 405 && $('#modal').classList.contains('hidden')) { e.preventDefault(); stack = [{ view: 'home', params: {} }]; go('search'); }
   });
   // Mouse / pointer remotes: hover focuses, click activates.
   document.addEventListener('mouseover', function (e) { var t = e.target.closest && e.target.closest('[data-f]'); if (t && t !== F.cur) setFocus(t, true); });
@@ -2352,9 +2420,14 @@
   })();
   function tick() { var d = new Date(); $('#clock').textContent = (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(); }
   tick(); setInterval(tick, 10000);
+  $('#sp-search').onclick = function () { stack = [{ view: 'home', params: {} }]; go('search'); };
+  $('#sp-menu').onclick = function () { quickPanel(); };
 
   // ---- Start ------------------------------------------------------------------------------------
-  applyTheme(S.theme);
+  // Six themes now. Nexus is the default; a TV still on a theme that was removed moves to Nexus.
+  var KEPT_THEMES = ['Nexus', 'Record-Crate', 'Late-Night-Guide', 'Holo-Deck', 'The-Weekly', 'Constellation'];
+  if (!S.theme || (S.theme.folder && KEPT_THEMES.indexOf(S.theme.folder) < 0)) setTheme(NEXUS_THEME);
+  else applyTheme(S.theme);
   // Pick up changes to the theme you use (its author may have improved it).
   if (S.theme && S.theme.folder) setTimeout(function () {
     themeList().then(function (list) { var t = list.filter(function (x) { return x.folder === S.theme.folder; })[0]; if (t) setTheme(t); }, function () {});

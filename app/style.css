@@ -495,3 +495,77 @@ body.shell-cinema header{background:linear-gradient(180deg,rgba(0,0,0,.7),rgba(0
 .c-meta{font-size:18px;color:#5a4a36}.c-desc{font-size:19px;line-height:1.5;margin:14px 0;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .c-crew{font-size:17px;line-height:1.5;border-top:2px dashed #b9a372;padding-top:12px}.c-btns{display:flex;gap:12px;margin-top:20px;font-size:17px}.c-btns span{padding:10px 18px;border:2px solid #1c1610}.c-btns span:first-child{background:#1c1610;color:#f1e6cc}
 .sh-case .c-hint{color:#2a1d12;background:rgba(241,230,204,.85);padding:6px 12px;bottom:26px;font-family:inherit;font-size:16px}
+
+/* ===== Nexus design (0.7): the same look as the PC and phone ===== */
+:root{--bg:#050507;--cyan:#E50914;--mag:#7A5CFF;--panel:rgba(20,20,28,.86);--line:rgba(255,255,255,.08);--text:#fff;--muted:#A9A9B2;--focus:#fff;--glass:rgba(0,0,0,.55)}
+body.fx-frame{--focus:#141414}
+header{gap:36px;padding:34px 80px 8px}
+.brand{display:flex;align-items:center;gap:16px;font-size:28px;font-weight:800;letter-spacing:10px;color:var(--text)}
+.brand .mark{width:40px;height:40px;border-radius:50%;background:conic-gradient(var(--cyan),#ffb199,var(--mag),var(--cyan));position:relative;flex:0 0 auto}
+.brand .mark:after{content:"";position:absolute;left:7px;top:7px;width:26px;height:26px;border-radius:50%;background:var(--bg)}
+#tabs{flex:0 1 auto;gap:4px;padding:6px;border-radius:999px;background:var(--glass);border:1px solid var(--line)}
+.tab{padding:11px 26px;font-size:23px;font-weight:700;color:var(--text);opacity:.72;border:0;border-radius:999px}
+.tab.on{background:var(--text);color:var(--bg);opacity:1}
+.tab.focus{opacity:1;transform:none;outline:none!important;box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--focus)}
+.syspill{margin-left:auto;display:flex;align-items:center;gap:22px;height:56px;padding:0 24px;border-radius:999px;background:var(--glass);border:1px solid var(--line);font-size:22px;color:var(--muted)}
+.sp-search{display:flex;align-items:center;gap:10px}
+.key-y{width:16px;height:16px;border-radius:4px;background:#e6c229;display:inline-block}
+.syspill .clock{font-size:26px;font-weight:700;color:var(--text)}
+/* Cards: white outline with the accent's glow, instead of a coloured border */
+.card:after{border:4px solid var(--focus)}
+.card.focus .poster{box-shadow:0 28px 70px -14px var(--cyan)}
+.card .bar i{background:var(--cyan)}
+.card .poster .tick{background:#fff;color:#0a0a0d}
+/* Buttons and chips: white is "the main thing", glass for the rest */
+.btn{border-radius:18px;border:1px solid var(--line);background:rgba(255,255,255,.1);font-weight:700}
+.btn.primary{background:var(--text);color:var(--bg);border-color:var(--text)}
+.btn.focus,.chip.focus,.item.focus,.ep.focus,input.focus{outline:none!important;border-color:transparent!important;box-shadow:0 0 0 4px var(--focus),0 18px 40px -16px var(--cyan)}
+.btn.primary.focus{outline:none;box-shadow:0 0 0 4px var(--bg),0 0 0 8px var(--focus)}
+.chip{font-weight:700;background:rgba(255,255,255,.08);border:0}
+.chip.on{background:var(--text);color:var(--bg)}
+.ep,.item{background:rgba(255,255,255,.05);border:0;border-radius:18px}
+.ep.focus,.item.focus{background:rgba(255,255,255,.12);transform:none}
+.ep .d,.ep .w,.item .res{color:var(--muted)}
+.item .res{color:var(--text)}
+.ep.done .w{color:var(--text)}
+.dmeta b{color:var(--text)}
+.panel{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:24px}
+.dialog{background:#121218;border:1px solid rgba(255,255,255,.1);border-radius:28px}
+#toast{background:#121218;border:1px solid rgba(255,255,255,.12)}
+input{background:rgba(255,255,255,.06);border:2px solid var(--line);border-radius:16px}
+.osd-fill{background:var(--cyan);box-shadow:none}
+#spinner{border-color:rgba(255,255,255,.15);border-top-color:var(--cyan)}
+.paircode{color:var(--text)}
+/* Settings: categories on the left, the chosen one on the right */
+.set-wrap{position:absolute;inset:0;display:flex;gap:40px;padding:20px 80px 0}
+.set-nav{width:320px;flex:0 0 auto;display:flex;flex-direction:column;gap:8px;padding-top:16px}
+.set-item{padding:16px 22px;border-radius:18px;font-size:24px;font-weight:700;color:var(--text);opacity:.72}
+.set-item.on{background:var(--text);color:var(--bg);opacity:1}
+.set-item.focus{opacity:1;box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--focus)}
+.set-wrap .scroller{position:relative;flex:1;inset:auto}
+.set-wrap .panel{margin:16px 0}
+/* Quick panel (blue button) and Help */
+.qpanel{position:fixed;right:0;top:0;bottom:0;width:560px;background:rgba(10,10,14,.97);padding:50px 44px;display:flex;flex-direction:column;gap:14px;z-index:21;animation:qpIn .35s var(--ease)}
+@keyframes qpIn{from{opacity:0;transform:translateX(50px)}to{opacity:1;transform:none}}
+.qpanel h3{font-size:30px;letter-spacing:8px;margin-bottom:10px}
+.qpanel .btn{justify-content:flex-start;padding:20px 26px}
+.qpanel .help{margin-top:auto}
+.helpview{position:absolute;left:50%;top:120px;width:980px;margin-left:-490px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:24px}
+.helpview .hi{width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center;font-size:64px;font-weight:800}
+.helpview h2{font-size:60px;font-weight:900}
+.helpview p{font-size:26px;line-height:1.6;color:var(--muted)}
+.helpview .state{display:flex;align-items:center;gap:14px;padding:16px 26px;border-radius:18px;background:rgba(255,255,255,.06);font-size:22px}
+.helpview .state i{width:12px;height:12px;border-radius:50%;background:#f5b041}
+#hints{position:fixed;left:80px;bottom:26px;z-index:2;display:flex;gap:30px;font-size:19px;color:var(--muted);pointer-events:none}
+#hints span{display:flex;align-items:center;gap:10px}
+#hints b{padding:3px 10px;border-radius:8px;background:rgba(255,255,255,.12);color:var(--text);font-size:16px}
+.key-b{width:16px;height:16px;border-radius:4px;background:#3a7ae0;display:inline-block}
+body.playing #hints{display:none}
+.sp-search{padding:6px 10px;border-radius:12px}
+.sp-search.focus{outline:none;box-shadow:0 0 0 3px var(--focus);color:var(--text)}
+.theme.on{border-color:var(--text)!important;box-shadow:0 0 0 3px var(--text)}
+.dtitle{font-size:84px;font-weight:900;letter-spacing:-1px;line-height:.98}
+.backdrop{opacity:.7}
+.backdrop:after{background:linear-gradient(90deg,var(--bg) 22%,rgba(5,5,7,.7) 55%,rgba(5,5,7,.1)),linear-gradient(0deg,var(--bg),transparent 55%)}
+.dmeta{font-size:22px}
+.seasons .chip{font-size:20px}
