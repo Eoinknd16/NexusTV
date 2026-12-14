@@ -46,7 +46,7 @@ for line in txt.splitlines():
     if cur is None and re.match(r"^server\s*\{", s): cur = []; depth = 0
     if cur is not None:
         cur.append(s); depth += s.count("{") - s.count("}")
-        if depth == 0 and len(cur) > 1: blocks.append(cur); cur = None
+        if depth == 0: blocks.append(cur); cur = None
 best = None
 for b in blocks:
     names = " ".join(l for l in b if l.startswith("server_name")).split()
@@ -84,8 +84,14 @@ done
 echo ''
 echo "To put the old site back: sudo tar xzf ~/site-backups/site-$STAMP.tgz -C $ROOT"
 '@
+# Sent as a file (not on the command line), because Windows strips quotes from ssh arguments.
 $Remote = $Remote -replace "`r", ''
-& ssh @Opts "$($User)@$($Server)" $Remote
+$Tmp = Join-Path $env:TEMP 'nexus-deploy.sh'
+[IO.File]::WriteAllText($Tmp, $Remote)
+& scp @Opts $Tmp "$($User)@$($Server):~/nexus-deploy.sh"
+if ($LASTEXITCODE -ne 0) { throw 'Copy failed.' }
+Remove-Item $Tmp -Force
+& ssh @Opts "$($User)@$($Server)" 'bash ~/nexus-deploy.sh; s=$?; rm -f ~/nexus-deploy.sh; exit $s'
 if ($LASTEXITCODE -ne 0) { throw 'The deploy stopped with an error (see above). The live site was left as it was unless it says otherwise.' }
 Write-Host ''
 Write-Host 'Done: https://clashpointgames.com' -ForegroundColor Green
