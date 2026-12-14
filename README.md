@@ -35,6 +35,15 @@ The Fire TV app is released here too, under [Releases](../../releases): `nexustv
 - `.github/workflows/firetv.yml` checks for a new Nexus version every hour. When there is one, it builds the Fire TV APK from that exact source and publishes it here.
 - The Fire TV app's built-in updater checks this repo.
 
+## Signed updates
+
+The TV apps only use an update once they've checked it's genuinely ours.
+
+- **Samsung and Fire TV app code** (`app/`): "Sign TV app" signs every change on `main` for the Beta channel, and "Promote TV app to stable" signs the Stable channel. The signatures live on the `signatures` branch. The TVs check the signature (`app/nxverify.js` on Samsung, `WebTvActivity` on Fire TV) and download the files from the exact commit it names.
+- **Fire TV APK**: each release is published as a draft, signed (`nexus-release.sig.json`), then released. The app checks the APK against that file before installing it.
+- Signing uses the `NEXUS_RELEASE_KEY` secret (Ed25519). The APK itself is signed with the `NEXUS_ANDROID_SIGNING` secret.
+- Samsung TVs that load Nexus TV straight from GitHub as a TizenBrew module get it through TizenBrew, which doesn't check signatures. The installed app (`NexusTV.wgt`) does.
+
 ## Remote support (`support-server/`)
 
 Both TV apps (Fire TV and Samsung) can be helped remotely through a small server on the VPS at `https://support.clashpointgames.com`.

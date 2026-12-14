@@ -2,7 +2,7 @@ name: Promote TV app to stable
 
 # Samsung and Fire TVs on the Stable channel load the TV app from the stable branch; Beta ones
 # from main. Run this (Actions tab, works from a phone) to make what's on main stable, or give
-# a commit to promote an older one.
+# a commit to promote an older one. It also signs that version for the Stable channel.
 on:
   workflow_dispatch:
     inputs:
@@ -14,6 +14,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: signatures
+  cancel-in-progress: false
+
 jobs:
   promote:
     runs-on: ubuntu-latest
@@ -23,6 +27,7 @@ jobs:
           ref: main
           fetch-depth: 0
       - name: Move stable
+        id: move
         env:
           WANT: ${{ inputs.commit }}
         run: |
@@ -32,3 +37,9 @@ jobs:
           git push origin "$C:refs/heads/stable" --force
           echo "TV app $V ($C) is now stable." >> "$GITHUB_STEP_SUMMARY"
           echo "TV app $V is now stable."
+          echo "commit=$C" >> "$GITHUB_OUTPUT"
+      # TVs on the Stable channel only take what's signed for stable.
+      - name: Sign for stable
+        env:
+          NEXUS_RELEASE_KEY: ${{ secrets.NEXUS_RELEASE_KEY }}
+        run: bash .github/scripts/sign-tv-app.sh stable "${{ steps.move.outputs.commit }}"

@@ -1,9 +1,9 @@
 /* Nexus TV (installed app) loader. The app ships with a copy of Nexus TV inside it, and keeps itself
  * up to date: it checks GitHub for a newer version in the background, saves it on the TV, and uses
- * it from the next launch (or straight away when Eoin sends "Check for update"). If anything about
- * a downloaded version is broken, the built-in copy is always there to fall back to. */
+ * it from the next launch (or straight away when Eoin sends "Check for update"). A new version is only
+ * saved once nxverify.js has checked it's signed by us. If anything about a downloaded version is
+ * broken, the built-in copy is always there to fall back to. */
 (function () {
-  var RAW = 'https://raw.githubusercontent.com/Eoinknd16/NexusTV/main/app/';
   var BUNDLED = window.NX_BUNDLED || '0.0.0';
   function cmp(a, b) {
     a = String(a).split('.'); b = String(b).split('.');
@@ -27,20 +27,18 @@
     var s2 = document.createElement('script'); s2.src = 'app.js'; document.body.appendChild(s2);
   }
   window.NX_CODE_VERSION = use ? use.version : BUNDLED;
+  // Updates are only used once nxverify.js has checked they're signed by us (see that file).
+  // app.js puts in its own copy of this when it starts; both check the same way.
   window.NX_UPDATE = function (applyNow) {
-    var have = window.NX_CODE_VERSION;
-    return fetch(RAW + 'version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
-      if (cmp(v.version, have) <= 0) return 'Already up to date (' + have + ')';
-      return Promise.all([
-        fetch(RAW + 'app.js?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }),
-        fetch(RAW + 'style.css?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }),
-      ]).then(function (parts) {
-        if (parts[0].indexOf('NexusTV') < 0) throw new Error('Download looked wrong');
-        localStorage.setItem('nx.code', JSON.stringify({ version: v.version, js: parts[0], css: parts[1] }));
-        localStorage.removeItem('nx.codeBad');
-        if (applyNow) setTimeout(function () { location.reload(); }, 800);
-        return 'Updated to ' + v.version + (applyNow ? ', restarting' : ' (used from the next start)');
-      });
+    if (!window.NXVerify) return Promise.reject(new Error('Update checker missing'));
+    var channel = localStorage.getItem('nx.channel') === 'beta' ? 'beta' : 'stable';
+    return window.NXVerify.fetchUpdate(channel, window.NX_CODE_VERSION, ['nxverify.js', 'app.js', 'style.css']).then(function (u) {
+      if (!u) return 'Already up to date (' + window.NX_CODE_VERSION + ')';
+      // The checker is saved with the app, so the downloaded version can check the next update too.
+      localStorage.setItem('nx.code', JSON.stringify({ version: u.version, js: u.files['nxverify.js'] + '\n;' + u.files['app.js'], css: u.files['style.css'] }));
+      localStorage.removeItem('nx.codeBad');
+      if (applyNow) setTimeout(function () { location.reload(); }, 800);
+      return 'Updated to ' + u.version + (applyNow ? ', restarting' : ' (used from the next start)');
     });
   };
   setTimeout(function () { window.NX_UPDATE(false).catch(function () {}); }, 20000);

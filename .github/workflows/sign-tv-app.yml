@@ -1,0 +1,40 @@
+name: Sign TV app
+
+# Signs the TV app after every change on main (the Beta channel), so Samsung and Fire TVs can check
+# an update is genuinely ours before using it. "Promote TV app to stable" signs the Stable channel.
+# Run it by hand from the Actions tab to sign again (e.g. stable, after adding a new key).
+on:
+  push:
+    branches: [main]
+    paths: ['app/**']
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Channel to sign (beta = main, stable = the stable branch)'
+        type: choice
+        options: [beta, stable]
+        default: beta
+
+permissions:
+  contents: write
+
+concurrency:
+  group: signatures
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Sign
+        env:
+          NEXUS_RELEASE_KEY: ${{ secrets.NEXUS_RELEASE_KEY }}
+        run: |
+          if [ "${{ inputs.channel }}" = "stable" ]; then
+            bash .github/scripts/sign-tv-app.sh stable origin/stable
+          else
+            bash .github/scripts/sign-tv-app.sh beta "${{ github.sha }}"
+          fi
