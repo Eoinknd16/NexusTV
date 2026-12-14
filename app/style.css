@@ -782,3 +782,8 @@ body.fx-frame .tab.on{background:#141414;color:#F4EEE2}
 .ga-label em{display:block;margin-top:10px;font-style:normal;font-weight:700;font-size:13px;letter-spacing:.12em}
 .ga-hint{position:absolute;left:80px;bottom:26px;font-size:16px;color:rgba(233,226,212,.4)}
 .supstate{font-size:15px;opacity:.75;margin-top:6px}
+/* Audio language badges on sources */
+.item .langs{display:flex;gap:6px;margin-bottom:4px}
+.lang{font-size:15px;font-weight:800;letter-spacing:.06em;padding:2px 8px;border-radius:6px;background:rgba(255,255,255,.14);color:#fff}
+.lang.multi{background:var(--accent,#e50914)}
+.lang.guess{background:transparent;border:1px solid rgba(255,255,255,.25);color:rgba(255,255,255,.6)}
