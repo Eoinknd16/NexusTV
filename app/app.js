@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.17';
+  var VERSION = window.NX_CODE_VERSION || '0.7.18';
   // Loading screen. The installed Samsung app keeps the page it was installed with (only this code
   // updates itself), so draw the loading screen here too if that page doesn't have it.
   (function () {
@@ -124,6 +124,39 @@
       }),
     };
   }
+  // Audio language badges for a source: from flag emojis and words in its title ("ITA", "French", "MULTI"...).
+  var LANG_WORDS = {
+    EN: 'eng english', IT: 'ita italian italiano', ES: 'spa spanish español espanol castellano latino esp',
+    FR: 'fre fra french français francais vf vff vfq vfi truefrench vostfr', DE: 'ger deu german deutsch',
+    PT: 'por portuguese português portugues dublado ptbr', RU: 'rus russian', UK: 'ukr ukrainian',
+    HI: 'hin hindi', TA: 'tamil tam', TE: 'telugu tel', JA: 'jpn japanese jap', KO: 'kor korean',
+    ZH: 'chi chinese mandarin cantonese', PL: 'pol polish polski lektor', NL: 'dut nld dutch', TR: 'tur turkish',
+    AR: 'ara arabic', CS: 'cze czech', HU: 'hun hungarian', EL: 'gre greek', HE: 'heb hebrew', SV: 'swe swedish'
+  };
+  var LANG_FLAGS = { GB: 'EN', US: 'EN', AU: 'EN', CA: 'EN', IE: 'EN', IT: 'IT', ES: 'ES', MX: 'ES', AR: 'ES', FR: 'FR', DE: 'DE', PT: 'PT', BR: 'PT',
+    RU: 'RU', UA: 'UK', IN: 'HI', JP: 'JA', KR: 'KO', CN: 'ZH', TW: 'ZH', HK: 'ZH', PL: 'PL', NL: 'NL', TR: 'TR', SA: 'AR', AE: 'AR', EG: 'AR',
+    CZ: 'CS', HU: 'HU', GR: 'EL', IL: 'HE', SE: 'SV' };
+  var LANG_INDEX = (function () { var m = {}; Object.keys(LANG_WORDS).forEach(function (c) { LANG_WORDS[c].split(' ').forEach(function (w) { m[w] = c; }); }); return m; })();
+  function langsOf(text) {
+    text = String(text || '');
+    var out = [], multi = false;
+    function add(c) { if (out.indexOf(c) < 0) out.push(c); }
+    // Flag emojis: two regional-indicator letters.
+    var re = /\uD83C([\uDDE6-\uDDFF])\uD83C([\uDDE6-\uDDFF])/g, m;
+    while ((m = re.exec(text))) {
+      var cc = String.fromCharCode(m[1].charCodeAt(0) - 0xDDE6 + 65) + String.fromCharCode(m[2].charCodeAt(0) - 0xDDE6 + 65);
+      if (LANG_FLAGS[cc]) add(LANG_FLAGS[cc]);
+    }
+    if (/pt[-_ .]?br/i.test(text)) add('PT');
+    var words = text.toLowerCase().split(/[^a-z0-9À-ɏ]+/);
+    words.forEach(function (w) {
+      if (w === 'multi' || w === 'multilang' || w === 'dual') multi = true;
+      if (LANG_INDEX[w]) add(LANG_INDEX[w]);
+    });
+    if (/[Ѐ-ӿ]/.test(text)) add('RU');
+    if (multi || out.length > 2) return out.slice(0, 3).concat(['MULTI']);
+    return out;
+  }
   function supports(a, res, type, id) {
     if (a.resources.indexOf(res) < 0) return false;
     var rule = a.rules.filter(function (r) { return r.name === res; })[0];
@@ -193,7 +226,7 @@
           var hints = s.behaviorHints || {};
           all.push({
             addon: a.name, title: title, url: s.url || null, infoHash: s.infoHash || null,
-            res: resOf(title), needsHeaders: !!(hints.proxyHeaders && hints.proxyHeaders.request),
+            res: resOf(title), langs: langsOf(title), needsHeaders: !!(hints.proxyHeaders && hints.proxyHeaders.request),
             external: s.externalUrl || null, ai: ai, si: si,
             name: String(s.name || '').split('\n')[0], group: hints.bingeGroup || null,
           });
@@ -1629,7 +1662,8 @@
         r.id = 'src-' + i;
         r.setAttribute('data-f', '');
         var lastUsed = sameSource(S.lastSrc[m.id], s);
-        r.innerHTML = '<div class="res' + (s.res === '4K' ? ' k4' : '') + '">' + (s.res || '—') + '</div><div class="info"><div class="t">' + esc(s.title) + '</div><div class="a">' + esc(s.addon) + (lastUsed ? ' · ✓ used last time' : '') + (playable ? '' : ' · torrent: needs a debrid service to play on the TV') + '</div></div>';
+        var lg = (s.langs || []).length ? s.langs.map(function (c) { return '<span class="lang' + (c === 'MULTI' ? ' multi' : '') + '">' + c + '</span>'; }).join('') : '<span class="lang guess">EN?</span>';
+        r.innerHTML = '<div class="res' + (s.res === '4K' ? ' k4' : '') + '">' + (s.res || '—') + '</div><div class="info"><div class="langs">' + lg + '</div><div class="t">' + esc(s.title) + '</div><div class="a">' + esc(s.addon) + (lastUsed ? ' · ✓ used last time' : '') + (playable ? '' : ' · torrent: needs a debrid service to play on the TV') + '</div></div>';
         r.onclick = function () {
           if (!playable) { toast('Torrent sources can\'t play on the TV. Use a debrid-enabled addon (e.g. Torrentio + Real-Debrid).', 4500); return; }
           closeModal(); rememberSource(m, s);
