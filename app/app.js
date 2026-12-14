@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.20';
+  var VERSION = window.NX_CODE_VERSION || '0.7.21';
   // Loading screen. The installed Samsung app keeps the page it was installed with (only this code
   // updates itself), so draw the loading screen here too if that page doesn't have it.
   (function () {
@@ -152,7 +152,7 @@
   function api(method, body) {
     return fetch(API + '/' + method, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json(); })
-      .then(function (j) { if (j.error) throw new Error(j.error.message || 'Stremio error'); return j.result; });
+      .then(function (j) { if (j.error) throw new Error(j.error.message || 'Addon account error'); return j.result; });
   }
 
   // ---- Stremio protocol (same rules as the Android app) -----------------------------------------
@@ -524,7 +524,7 @@
           return encodeWatched(c.videoIds, has).then(function (w) { o.state.watched = w; });
         }).catch(function () {})
       : Promise.resolve();
-    return bits.then(function () { return api('datastorePut', { authKey: S.auth.authKey, collection: 'libraryItem', changes: [o] }); }).catch(function (e) { report('stremio', 'Couldn\'t save progress to Stremio: ' + e.message); });
+    return bits.then(function () { return api('datastorePut', { authKey: S.auth.authKey, collection: 'libraryItem', changes: [o] }); }).catch(function (e) { report('stremio', 'Couldn\'t save progress to the addon account: ' + e.message); });
   }
 
   // ---- Focus engine (D-pad spatial navigation) ---------------------------------------------------
@@ -1458,7 +1458,7 @@
     if (S.tab === 'library') {
       var lib = S.library.filter(function (l) { return l.inLibrary; }).sort(function (a, b) { return b.at - a.at; });
       if (!lib.length) {
-        inner.appendChild(el('div', 'empty', S.auth.authKey ? 'Your Stremio library is empty.' : 'Log in to Stremio in Settings to see your library and continue watching from your other devices.'));
+        inner.appendChild(el('div', 'empty', S.auth.authKey ? 'Your library is empty.' : 'Log in to your addon account in Settings to see your library and continue watching from your other devices.'));
         return;
       }
       var ldefs = [];
@@ -1486,7 +1486,7 @@
       return;
     }
     if (!S.addons.some(function (a) { return a.resources.indexOf('stream') >= 0; })) {
-      inner.appendChild(el('div', 'empty', 'Browse all you like, but nothing plays until you have a stream addon. Go to <b>Settings</b> and log in to Stremio (your addons come across), or add an addon URL.'));
+      inner.appendChild(el('div', 'empty', 'Browse all you like, but nothing plays until you have a stream addon. Go to <b>Settings</b> and log in to your addon account (your addons come across), or add an addon URL.'));
     }
     // Featured banner (themes with layout "hero"): fills from the first row that loads.
     if ((S.theme && S.theme.media || {}).layout === 'hero') { var hero = el('section', 'hero'); inner.appendChild(hero); HERO.el = hero; HERO.items = null; }
@@ -1592,7 +1592,7 @@
   function libButton(m) {
     var inLib = function () { return S.library.some(function (l) { return l.id === m.id && l.inLibrary; }); };
     var b = button(inLib() ? '✓ In your library' : '+ Add to library', false, function () {
-      if (!S.auth) { toast('Sign in to Stremio first (Settings › Stremio account)'); return; }
+      if (!S.auth) { toast('Sign in to your addon account first (Settings › Addon account)'); return; }
       var on = !inLib(), now = new Date().toISOString();
       var o = RAWLIB[m.id] || { _id: m.id, name: m.name, type: m.type || 'movie', poster: m.poster || '', posterShape: 'poster', _ctime: now, state: {}, behaviorHints: {} };
       o.removed = !on; o.temp = false; o._mtime = now; RAWLIB[m.id] = o;
@@ -1700,7 +1700,7 @@
     streams(type, id, function (all, done, failed) {
       inner.innerHTML = '';
       if (!all.length) {
-        inner.innerHTML = '<div class="empty" style="margin:10px">' + (done ? (S.addons.some(function (a) { return a.resources.indexOf('stream') >= 0; }) ? 'No sources found' + (failed.length ? ' (' + esc(failed.join(', ')) + ' didn\'t answer)' : '') + '.' : 'No stream addons yet: log in to Stremio in Settings.') : 'Finding sources…') + '</div>';
+        inner.innerHTML = '<div class="empty" style="margin:10px">' + (done ? (S.addons.some(function (a) { return a.resources.indexOf('stream') >= 0; }) ? 'No sources found' + (failed.length ? ' (' + esc(failed.join(', ')) + ' didn\'t answer)' : '') + '.' : 'No stream addons yet: log in to your addon account in Settings.') : 'Finding sources…') + '</div>';
         return;
       }
       all.slice(0, 60).forEach(function (s, i) {
@@ -1761,12 +1761,12 @@
     var sc = el('div', 'scroller'); var inner = el('div'); sc.appendChild(inner); v.appendChild(sc);
     var acc = el('div', 'panel'); inner.appendChild(acc);
     if (S.auth.authKey) {
-      acc.innerHTML = '<h3>Stremio account</h3><p>Logged in as <b>' + esc(S.auth.email) + '</b>. Your addons, library and watch progress come from Stremio.</p>';
+      acc.innerHTML = '<h3>Addon account</h3><p>Logged in as <b>' + esc(S.auth.email) + '</b>. Your addons, library and watch progress come from this account.</p>';
       acc.appendChild(button('Sync now', true, function () { toast('Syncing…'); sync().then(function () { toast('Synced'); render(); }).catch(function (e) { toast('Sync failed: ' + e.message); }); }));
       acc.appendChild(document.createTextNode(' '));
       acc.appendChild(button('Log out', false, function () { S.auth = { authKey: '', email: '' }; save('auth', S.auth); render(); }));
     } else {
-      acc.innerHTML = '<h3>Stremio account</h3><p>Log in to bring across your addons, library and continue watching. Only Stremio\'s login key is saved on the TV; your password never is.</p>';
+      acc.innerHTML = '<h3>Addon account</h3><p>Log in to bring across your addons, library and continue watching. Only a login key is saved on the TV; your password never is.</p>';
       var em = el('input'); em.type = 'email'; em.placeholder = 'Email'; em.setAttribute('data-f', '');
       var pw = el('input'); pw.type = 'password'; pw.placeholder = 'Password'; pw.setAttribute('data-f', '');
       [em, pw].forEach(function (i) { i.onclick = function () { i.focus(); }; i.onkeydown = function (e) { if (e.keyCode === 13 || e.keyCode === 65376) { e.preventDefault(); i.blur(); } }; });
@@ -1894,7 +1894,7 @@
     // Home rows: turn rows on/off and change their order, per tab.
     var rp = el('div', 'panel'); inner.appendChild(rp);
     var et = S.rowsEditType || 'movie';
-    rp.innerHTML = '<h3>Home rows</h3><p>Pick which rows each tab shows and their order. They start in your Stremio board\'s order.</p>';
+    rp.innerHTML = '<h3>Home rows</h3><p>Pick which rows each tab shows and their order. They start in your addon account\'s order.</p>';
     var tb = el('div', 'seasons'); rp.appendChild(tb);
     browseTypes().forEach(function (t) {
       var c = el('div', 'chip' + (t === et ? ' on' : ''), typeLabel(t)); c.setAttribute('data-f', ''); c.id = 'rt-' + t;
@@ -1912,7 +1912,7 @@
       line.appendChild(on); line.appendChild(up); line.appendChild(dn);
       rp.appendChild(line);
     });
-    var rs = button('Back to the Stremio order', false, function () { delete S.rows[et]; save('rows', S.rows); render(); }); rs.style.marginTop = '14px'; rp.appendChild(rs);
+    var rs = button('Back to the account order', false, function () { delete S.rows[et]; save('rows', S.rows); render(); }); rs.style.marginTop = '14px'; rp.appendChild(rs);
 
     var pl = el('div', 'panel'); inner.appendChild(pl);
     pl.innerHTML = '<h3>Playback</h3><p>Subtitle language: <b id="sl">' + esc(S.subLang) + '</b></p>';
@@ -1920,7 +1920,7 @@
       var b = button(l[1], l[0] === S.subLang, function () { S.subLang = l[0]; save('subLang', l[0]); render(); });
       b.style.margin = '0 12px 12px 0'; pl.appendChild(b);
     });
-    var ap = el('p', '', 'Play automatically: skip the list of sources and start the one you used last time for that show, or the first one (in your Stremio order).');
+    var ap = el('p', '', 'Play automatically: skip the list of sources and start the one you used last time for that show, or the first one (in your addon order).');
     pl.appendChild(ap);
     pl.appendChild(button(S.autoSource ? 'Play automatically: On' : 'Play automatically: Off', S.autoSource, function () { S.autoSource = !S.autoSource; save('autoSource', S.autoSource); render(true); }));
     var anp = el('p', '', 'Next episode: when an episode ends, the next one starts after a 10 second countdown (OK to start it now, BACK to stay).');
@@ -1943,7 +1943,7 @@
     settingsSidebar(v, sc, inner);
   };
   // Settings: categories down the left (like the PC and phone), only the chosen one on the right.
-  var SET_CATS = [['Look & themes', /^(Theme|Customise|Home rows)/], ['Stremio account', /^(Stremio account|Addons)/], ['Live TV', /^Live TV/],
+  var SET_CATS = [['Look & themes', /^(Theme|Customise|Home rows)/], ['Addon account', /^(Addon account|Addons)/], ['Live TV', /^Live TV/],
     ['Playback', /^Playback/], ['Remote & phone', /^Control from your phone/], ['Profiles', /^Profiles/], ['Help', /^(Help|This TV)/], ['About', /^(Nexus TV|About)/]];
   function settingsSidebar(v, sc, inner) {
     var panels = Array.prototype.slice.call(inner.children);
@@ -2069,7 +2069,7 @@
   }
   function profilesPanel(inner) {
     var pp = el('div', 'panel'); inner.appendChild(pp);
-    pp.innerHTML = '<h3>Profiles</h3><p>Give each person their own Continue Watching, theme and searches. Off: everyone shares one, like now. The first profile is the one that uses your Stremio account\'s watch progress.</p>';
+    pp.innerHTML = '<h3>Profiles</h3><p>Give each person their own Continue Watching, theme and searches. Off: everyone shares one, like now. The first profile is the one that uses your addon account\'s watch progress.</p>';
     pp.appendChild(button(PROF.on ? 'Profiles: On' : 'Profiles: Off', PROF.on, function () {
       PROF.on = !PROF.on; if (!PROF.on && PROF.cur !== 'main') { switchProfile('main'); }
       saveProf(); paintProfPill(); render(true);
@@ -2451,7 +2451,7 @@
       ['Nexus TV', 'v' + VERSION + (NXA ? ' (Fire TV app)' : window.NX_BUNDLED ? ' (installed app, came with v' + window.NX_BUNDLED + ')' : ' (TizenBrew)')],
       ['TV', navigator.userAgent.replace(/.*(Tizen [\d.]+).*/, '$1').slice(0, 60) + ' · ' + window.screen.width + '×' + window.screen.height],
       ['Internet', navigator.onLine ? 'Connected' : 'No connection'],
-      ['Stremio', S.auth.authKey ? 'Signed in' + (S.auth.email ? ' as ' + S.auth.email : '') + ' · synced ' + ago(S.lastSync) : 'Not signed in'],
+      ['Addon account', S.auth.authKey ? 'Signed in' + (S.auth.email ? ' as ' + S.auth.email : '') + ' · synced ' + ago(S.lastSync) : 'Not signed in'],
       ['Addons', S.addons.length + ' (' + S.addons.map(function (a) { return a.name; }).slice(0, 4).join(', ') + (S.addons.length > 4 ? '…' : '') + ')'],
       ['Live TV', S.iptv && S.iptv.on ? (L.chans.length + ' channels from ' + S.iptv.lists.length + ' playlist' + (S.iptv.lists.length === 1 ? '' : 's')) : 'Off'],
       ['Theme', (S.theme && S.theme.name) || 'Nexus'],
@@ -3075,16 +3075,16 @@
         modal('Message from Eoin', p.text || '', [{ label: 'OK', primary: true, act: closeModal }]);
         var md = $('#modal .dialog'); if (md) md.classList.add('eoinmsg');
         return 'Shown';
-      case 'resync': if (!S.auth.authKey) throw new Error('Not logged in to Stremio'); return sync().then(function () { render(true); return 'Synced: ' + S.addons.length + ' addons'; });
+      case 'resync': if (!S.auth.authKey) throw new Error('Not logged in to an addon account'); return sync().then(function () { render(true); return 'Synced: ' + S.addons.length + ' addons'; });
       case 'addAddon': {
         var u = base(p.url || '');
         return getJson(u + '/manifest.json', 12000).then(function (m) {
           var a = parseManifest(m, u); a.manual = !S.auth.authKey;
           S.addons = S.addons.filter(function (x) { return x.url !== a.url; }).concat([a]); save('addons', S.addons);
-          if (!S.auth.authKey) { render(true); return 'Added ' + a.name + ' (TV only: not logged in to Stremio)'; }
+          if (!S.auth.authKey) { render(true); return 'Added ' + a.name + ' (TV only: not logged in to an addon account)'; }
           return accountAddons(function (list) {
             return list.filter(function (e) { return base(e.transportUrl || '') !== u; }).concat([{ transportUrl: u + '/manifest.json', transportName: '', manifest: m, flags: {} }]);
-          }).then(sync).then(function () { render(true); return 'Added ' + a.name + ' to their Stremio account and TV'; });
+          }).then(sync).then(function () { render(true); return 'Added ' + a.name + ' to their addon account and TV'; });
         });
       }
       case 'removeAddon': {
@@ -3094,7 +3094,7 @@
           var keep = list.filter(function (e) { var hit = base(e.transportUrl || '') === r && !(e.flags && e.flags.protected); if (hit) fromAcct = true; return !hit; });
           return fromAcct ? keep : null;
         }).then(sync) : Promise.resolve();
-        return chain.then(function () { render(true); return fromAcct ? 'Removed from their Stremio account and TV' : 'Removed from the TV'; });
+        return chain.then(function () { render(true); return fromAcct ? 'Removed from their addon account and TV' : 'Removed from the TV'; });
       }
       case 'clearCache': try { sessionStorage.clear(); } catch (e) {} setAfter(function () { location.reload(); }); return 'Cleared, reloading';
       case 'resetApp': {
@@ -3290,7 +3290,7 @@
   render();
   paintProfPill();
   if (PROF.on && PROF.list.length > 1) setTimeout(profilePicker, 60);
-  if (S.auth.authKey) sync().then(function () { window.NX_SYNCED = 1; if (stack.length === 1 && stack[0].view === 'home' && !P.on && !L.full) render(true); }, function (e) { window.NX_SYNCED = 1; throw e; }).catch(function (e) { report('stremio', 'Stremio sync failed: ' + e.message); });
+  if (S.auth.authKey) sync().then(function () { window.NX_SYNCED = 1; if (stack.length === 1 && stack[0].view === 'home' && !P.on && !L.full) render(true); }, function (e) { window.NX_SYNCED = 1; throw e; }).catch(function (e) { report('stremio', 'Addon account sync failed: ' + e.message); });
   slog('Nexus TV ' + VERSION + ' started');
   // Pick up progress from other devices now and then (not while playing).
   setInterval(function () { if (S.auth.authKey && !P.on && !document.hidden) sync().catch(function () {}); }, 10 * 60 * 1000);

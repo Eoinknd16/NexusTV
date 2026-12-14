@@ -103,7 +103,7 @@ function renderDetail(d) {
       <b>App</b><span>${esc(d.platform)} · Nexus v${esc(d.version || '?')}${st.model ? ' · ' + esc(st.model) : ''}</span>
       <b>On screen</b><span>${esc(st.screen || '—')}</span>
       <b>Playing</b><span>${playing}</span>
-      <b>Stremio</b><span>${st.stremio && st.stremio.linked ? 'Logged in as ' + esc(st.stremio.email) : '<span class="bad">Not logged in</span>'}</span>
+      <b>Addon account</b><span>${st.stremio && st.stremio.linked ? 'Logged in as ' + esc(st.stremio.email) : '<span class="bad">Not logged in</span>'}</span>
       <b>Network</b><span>${esc(st.network || '—')}</span>
     </div>
   </div>
@@ -112,12 +112,12 @@ function renderDetail(d) {
     <h2>Quick fixes</h2>
     <div class="btns">
       <button onclick="cmd('status')">Get status & problems</button>
-      <button onclick="cmd('resync')">Re-sync Stremio</button>
+      <button onclick="cmd('resync')">Re-sync account</button>
       <button onclick="cmd('clearCache')">Clear cache</button>
       <button onclick="cmd('restart')">Restart app</button>
       <button onclick="cmd('checkUpdate')">Check for update</button>
       <button onclick="cmd('sendLogs')">Get logs</button>
-      <button class="danger" onclick="cmd('resetApp',{},'Reset the app on this TV? It keeps its Stremio login and connection to you, but clears settings, cache and watch progress kept on the TV.')">Reset app</button>
+      <button class="danger" onclick="cmd('resetApp',{},'Reset the app on this TV? It keeps its addon account login and connection to you, but clears settings, cache and watch progress kept on the TV.')">Reset app</button>
     </div>
     <div class="row"><input id="msg" placeholder="Show a message on their TV, e.g. Eoin is fixing it, back in 5 min"><button class="pri" onclick="if($('#msg').value)cmd('message',{text:$('#msg').value}).then(()=>$('#msg').value='')">Show</button></div>
   </div>
@@ -134,9 +134,9 @@ function renderDetail(d) {
   </div>
   <div class="card">
     <h2>Addons</h2>
-    <div class="list">${(st.addons || []).map((a) => `<div class="addon"><span title="${esc(a.url)}">${esc(a.name)}</span><button class="danger" onclick="cmd('removeAddon',{url:'${esc(a.url)}'},'Remove ${esc(a.name)} from their TV${st.stremio && st.stremio.linked ? ' and their Stremio account' : ''}?')">Remove</button></div>`).join('') || '<span class="muted">None reported</span>'}</div>
+    <div class="list">${(st.addons || []).map((a) => `<div class="addon"><span title="${esc(a.url)}">${esc(a.name)}</span><button class="danger" onclick="cmd('removeAddon',{url:'${esc(a.url)}'},'Remove ${esc(a.name)} from their TV${st.stremio && st.stremio.linked ? ' and their addon account' : ''}?')">Remove</button></div>`).join('') || '<span class="muted">None reported</span>'}</div>
     <div class="row"><input id="ad" placeholder="Addon manifest URL to add"><button class="pri" onclick="if($('#ad').value)cmd('addAddon',{url:$('#ad').value.trim()})">Add</button></div>
-    <p class="muted" style="margin:0;font-size:13px">Changes go to their Stremio account too (when they're logged in), so they stick.</p>
+    <p class="muted" style="margin:0;font-size:13px">Changes go to their addon account too (when they're logged in), so they stick.</p>
   </div>` : ''}
   <div class="card"><h2>Problems</h2><div class="list" id="errs">${errs(d)}</div></div>
   <div class="card"><h2>Sent fixes</h2><div class="list" id="cmds">${cmds(d)}</div></div>
