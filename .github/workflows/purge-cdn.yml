@@ -27,7 +27,7 @@ jobs:
           p = json.load(open('package.json')); p['version'] = sys.argv[1]
           open('package.json', 'w').write(json.dumps(p, indent=2) + '\n')
           PY
-            git config user.name "github-actions[bot]"; git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+            git config user.name "Eoinknd16"; git config user.email "42419154+Eoinknd16@users.noreply.github.com"
             git commit -am "package.json version $v [skip ci]" && git push
           fi
       - name: Purge jsDelivr
