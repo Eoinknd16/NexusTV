@@ -787,3 +787,4 @@ body.fx-frame .tab.on{background:#141414;color:#F4EEE2}
 .lang{font-size:15px;font-weight:800;letter-spacing:.06em;padding:2px 8px;border-radius:6px;background:rgba(255,255,255,.14);color:#fff}
 .lang.multi{background:var(--accent,#e50914)}
 .lang.guess{background:transparent;border:1px solid rgba(255,255,255,.25);color:rgba(255,255,255,.6)}
+.chrow{display:flex;gap:14px;margin-top:10px}

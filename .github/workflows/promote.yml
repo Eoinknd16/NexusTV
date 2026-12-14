@@ -1,0 +1,34 @@
+name: Promote TV app to stable
+
+# Samsung and Fire TVs on the Stable channel load the TV app from the stable branch; Beta ones
+# from main. Run this (Actions tab, works from a phone) to make what's on main stable, or give
+# a commit to promote an older one.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 'Commit to promote (empty = what is on main now)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Move stable
+        env:
+          WANT: ${{ inputs.commit }}
+        run: |
+          set -e
+          C="${WANT:-$(git rev-parse HEAD)}"
+          V=$(git show "$C:app/version.json" | python3 -c "import json,sys;print(json.load(sys.stdin)['version'])")
+          git push origin "$C:refs/heads/stable" --force
+          echo "TV app $V ($C) is now stable." >> "$GITHUB_STEP_SUMMARY"
+          echo "TV app $V is now stable."

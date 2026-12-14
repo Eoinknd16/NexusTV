@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.18';
+  var VERSION = window.NX_CODE_VERSION || '0.7.19';
   // Loading screen. The installed Samsung app keeps the page it was installed with (only this code
   // updates itself), so draw the loading screen here too if that page doesn't have it.
   (function () {
@@ -41,6 +41,39 @@
   if (NXA && !window.NX_UPDATE) window.NX_UPDATE = function (applyNow) {
     return new Promise(function (res, rej) { window.__nxUpd = { res: res, rej: rej }; NXA.update(!!applyNow); });
   };
+  // Update channel: "stable" (default) gets versions promoted after testing; "beta" gets every change.
+  // Stable code lives on the repo's stable branch, beta on main.
+  var CHANNEL_URL = { stable: 'https://raw.githubusercontent.com/Eoinknd16/NexusTV/stable/app/', beta: 'https://raw.githubusercontent.com/Eoinknd16/NexusTV/main/app/' };
+  function updChannel() { try { return localStorage.getItem('nx.channel') === 'beta' ? 'beta' : 'stable'; } catch (e) { return 'stable'; } }
+  function setUpdChannel(c) {
+    try { localStorage.setItem('nx.channel', c === 'beta' ? 'beta' : 'stable'); } catch (e) {}
+    if (NXA && NXA.setChannel) NXA.setChannel(c === 'beta' ? 'beta' : 'stable');
+  }
+  // The installed Samsung app's loader only knows main; it looks up window.NX_UPDATE each time it
+  // checks, so this channel-aware version takes over its checks (and the Settings button).
+  if (!NXA && window.NX_UPDATE) (function () {
+    function cmpv(a, b) {
+      a = String(a).split('.'); b = String(b).split('.');
+      for (var i = 0; i < 3; i++) { var x = +a[i] || 0, y = +b[i] || 0; if (x !== y) return x - y; }
+      return 0;
+    }
+    window.NX_UPDATE = function (applyNow) {
+      var RAW = CHANNEL_URL[updChannel()], have = window.NX_CODE_VERSION;
+      return fetch(RAW + 'version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
+        if (cmpv(v.version, have) <= 0) return 'Already up to date (' + have + ')';
+        return Promise.all([
+          fetch(RAW + 'app.js?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }),
+          fetch(RAW + 'style.css?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }),
+        ]).then(function (parts) {
+          if (parts[0].indexOf('NexusTV') < 0) throw new Error('Download looked wrong');
+          localStorage.setItem('nx.code', JSON.stringify({ version: v.version, js: parts[0], css: parts[1] }));
+          localStorage.removeItem('nx.codeBad');
+          if (applyNow) setTimeout(function () { location.reload(); }, 800);
+          return 'Updated to ' + v.version + (applyNow ? ', restarting' : ' (used from the next start)');
+        });
+      });
+    };
+  })();
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';
@@ -1761,11 +1794,26 @@
 
     // Version + update now (the TV normally updates itself on the next start).
     var up = el('div', 'panel'); inner.appendChild(up);
-    up.innerHTML = '<h3>Nexus TV ' + esc(VERSION) + '</h3><p>Updates download by themselves and are used the next time Nexus TV starts.</p>';
+    up.innerHTML = '<h3>Nexus TV ' + esc(VERSION) + (updChannel() === 'beta' ? ' (beta)' : '') + '</h3><p>Updates download by themselves and are used the next time Nexus TV starts.</p>';
     if (window.NX_UPDATE) up.appendChild(button('Check for updates now', true, function () {
       toast('Checking…');
       window.NX_UPDATE(true).then(function (msg) { toast(msg, 4000); }, function (e) { toast('Couldn\'t check: ' + e.message, 4000); });
     }));
+    // Stable or beta updates.
+    var chp = el('div', 'panel'); inner.appendChild(chp);
+    chp.innerHTML = '<h3>Update channel</h3><p>' + (updChannel() === 'beta'
+      ? 'Beta: you get every new version as soon as it\'s made. Newer features, more chance of bugs.'
+      : 'Stable: you only get versions that were tested on the beta first.') + '</p>';
+    var chr = el('div', 'chrow'); chp.appendChild(chr);
+    [['stable', 'Stable'], ['beta', 'Beta']].forEach(function (o) {
+      chr.appendChild(button(o[1] + (updChannel() === o[0] ? ' ✓' : ''), updChannel() === o[0], function () {
+        if (updChannel() === o[0]) return;
+        setUpdChannel(o[0]);
+        toast(o[0] === 'beta' ? 'Beta on: checking for the newest version…' : 'Stable: you\'ll move to stable when it catches up with this version.', 5000);
+        if (o[0] === 'beta' && window.NX_UPDATE) window.NX_UPDATE(true).then(function (m) { toast(m, 4000); }, function () {});
+        render(true);
+      }));
+    });
 
     // Theme: the same community themes as the PC and phone apps.
     var tp = el('div', 'panel'); inner.appendChild(tp);
