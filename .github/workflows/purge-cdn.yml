@@ -33,7 +33,7 @@ jobs:
       - name: Purge jsDelivr
         run: |
           for ref in "" "@main" "@latest"; do
-            for f in package.json app/index.html app/app.js app/style.css; do
+            for f in package.json app/index.html app/app.js app/style.css app/nxverify.js; do
               curl -s -m 20 "https://purge.jsdelivr.net/gh/${{ github.repository }}${ref}/$f" | head -c 200; echo
             done
           done

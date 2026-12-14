@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = window.NX_CODE_VERSION || '0.7.19';
+  var VERSION = window.NX_CODE_VERSION || '0.7.20';
   // Loading screen. The installed Samsung app keeps the page it was installed with (only this code
   // updates itself), so draw the loading screen here too if that page doesn't have it.
   (function () {
@@ -49,31 +49,45 @@
     try { localStorage.setItem('nx.channel', c === 'beta' ? 'beta' : 'stable'); } catch (e) {}
     if (NXA && NXA.setChannel) NXA.setChannel(c === 'beta' ? 'beta' : 'stable');
   }
-  // The installed Samsung app's loader only knows main; it looks up window.NX_UPDATE each time it
-  // checks, so this channel-aware version takes over its checks (and the Settings button).
-  if (!NXA && window.NX_UPDATE) (function () {
-    function cmpv(a, b) {
-      a = String(a).split('.'); b = String(b).split('.');
-      for (var i = 0; i < 3; i++) { var x = +a[i] || 0, y = +b[i] || 0; if (x !== y) return x - y; }
-      return 0;
-    }
+  // The installed Samsung app's loader looks up window.NX_UPDATE each time it checks, so this
+  // channel-aware version takes over its checks (and the Settings button). Updates are only saved
+  // once nxverify.js has checked they're signed by us; the checker is saved with the app.
+  // Waits a moment: when the loader runs a downloaded copy, this code runs before the loader has
+  // set up its own NX_UPDATE and NX_CODE_VERSION.
+  if (!NXA && window.NX_BUNDLED) setTimeout(function () {
+    var NAMES = ['nxverify.js', 'app.js', 'style.css'];
     window.NX_UPDATE = function (applyNow) {
-      var RAW = CHANNEL_URL[updChannel()], have = window.NX_CODE_VERSION;
-      return fetch(RAW + 'version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
-        if (cmpv(v.version, have) <= 0) return 'Already up to date (' + have + ')';
-        return Promise.all([
-          fetch(RAW + 'app.js?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }),
-          fetch(RAW + 'style.css?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }),
-        ]).then(function (parts) {
-          if (parts[0].indexOf('NexusTV') < 0) throw new Error('Download looked wrong');
-          localStorage.setItem('nx.code', JSON.stringify({ version: v.version, js: parts[0], css: parts[1] }));
-          localStorage.removeItem('nx.codeBad');
-          if (applyNow) setTimeout(function () { location.reload(); }, 800);
-          return 'Updated to ' + v.version + (applyNow ? ', restarting' : ' (used from the next start)');
-        });
+      var have = window.NX_CODE_VERSION;
+      if (!window.NXVerify) return Promise.reject(new Error('Update checker not ready yet; try again after a restart'));
+      return window.NXVerify.fetchUpdate(updChannel(), have, NAMES).then(function (u) {
+        if (!u) return 'Already up to date (' + have + ')';
+        localStorage.setItem('nx.code', JSON.stringify({ version: u.version, js: u.files['nxverify.js'] + '\n;' + u.files['app.js'], css: u.files['style.css'] }));
+        localStorage.removeItem('nx.codeBad');
+        if (applyNow) setTimeout(function () { location.reload(); }, 800);
+        return 'Updated to ' + u.version + (applyNow ? ', restarting' : ' (used from the next start)');
       });
     };
-  })();
+    // One-time step for TVs whose older copy saved this version without the checker: add it, from
+    // the same place this version came from, so every update after this one is checked.
+    var HEAD = '/* Nexus TV update checker';  // how nxverify.js starts
+    if (!window.NXVerify) try {
+      var saved = JSON.parse(localStorage.getItem('nx.code') || 'null');
+      if (saved && saved.version === window.NX_CODE_VERSION && saved.js && saved.js.indexOf(HEAD) !== 0) {
+        fetch(CHANNEL_URL[updChannel()] + 'nxverify.js?t=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.text();
+        }).then(function (t) {
+          if (t.indexOf(HEAD) !== 0) return;
+          var now = JSON.parse(localStorage.getItem('nx.code') || 'null');  // unless an update has replaced it since
+          if (now && now.version === saved.version && now.js && now.js.indexOf(HEAD) !== 0) {
+            now.js = t + '\n;' + now.js;
+            localStorage.setItem('nx.code', JSON.stringify(now));
+          }
+          var sc = document.createElement('script'); sc.text = t; document.body.appendChild(sc);
+        }).catch(function () {});
+      }
+    } catch (e) {}
+  }, 0);
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var OPENSUBS = 'https://opensubtitles-v3.strem.io';
   var API = 'https://api.strem.io/api';

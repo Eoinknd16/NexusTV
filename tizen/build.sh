@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")/.."
 VERSION=$(python3 -c "import json;print(json.load(open('app/version.json'))['version'])")
 rm -rf build/wgt && mkdir -p build/wgt
-cp app/app.js app/style.css tizen/loader.js tizen/icon.png build/wgt/
+cp app/app.js app/style.css app/nxverify.js tizen/loader.js tizen/icon.png build/wgt/
 sed "s/__VERSION__/$VERSION/" tizen/config.xml > build/wgt/config.xml
 python3 - "$VERSION" <<'PY'
 import sys, re

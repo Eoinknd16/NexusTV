@@ -32,6 +32,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           R="${{ github.repository }}"
+          # Drafts don't count: a draft is a build that never finished signing.
+          published() { [ "$(gh release view "$1" -R "$R" --json isDraft --jq .isDraft 2>/dev/null)" = "false" ]; }
           STABLE=$(gh api "repos/$SOURCE_REPO/releases/latest" --jq .tag_name)
           NEWEST=$(gh api "repos/$SOURCE_REPO/releases?per_page=20" --jq '[.[] | select(.draft|not)] | sort_by(.created_at) | last | .tag_name')
           # A phone version promoted to stable since its Fire TV beta was built: promote that too.
@@ -39,9 +41,9 @@ jobs:
             gh release edit "firetv-$STABLE" -R "$R" --prerelease=false --latest && echo "Promoted firetv-$STABLE to stable"
           fi
           # Build the stable version first if it's missing, otherwise the newest beta.
-          if ! gh release view "firetv-$STABLE" -R "$R" >/dev/null 2>&1 || [ "${{ inputs.force }}" = "true" ]; then
+          if ! published "firetv-$STABLE" || [ "${{ inputs.force }}" = "true" ]; then
             SRC="$STABLE"; BETA=false
-          elif ! gh release view "firetv-$NEWEST" -R "$R" >/dev/null 2>&1; then
+          elif ! published "firetv-$NEWEST"; then
             SRC="$NEWEST"; BETA=true
           else
             echo "Already have firetv-$STABLE and firetv-$NEWEST"; echo "build=false" >> "$GITHUB_OUTPUT"; exit 0
@@ -76,35 +78,48 @@ jobs:
           ref: ${{ steps.ver.outputs.webref }}
           path: self
 
+      # The signing scripts, from this workflow's own commit.
+      - uses: actions/checkout@v4
+        if: steps.ver.outputs.build == 'true'
+        with:
+          path: tools
+          sparse-checkout: .github/scripts
+
       # Fire TV runs the Samsung app (this repo's app/): bundle the newest copy into the APK.
       - name: Bundle the Nexus TV app
         if: steps.ver.outputs.build == 'true'
         run: |
           mkdir -p src/app/src/tv/assets/web
-          cp self/app/index.html self/app/app.js self/app/style.css self/app/version.json src/app/src/tv/assets/web/
+          for f in index.html app.js style.css nxverify.js version.json; do
+            [ -f "self/app/$f" ] && cp "self/app/$f" src/app/src/tv/assets/web/
+          done
 
       - name: Build Fire TV APK
         if: steps.ver.outputs.build == 'true'
         working-directory: src
+        env:
+          NEXUS_ANDROID_SIGNING: ${{ secrets.NEXUS_ANDROID_SIGNING }}
         run: |
           TAG="${{ steps.ver.outputs.src }}"
           VERSION="${TAG#v}"
           export NEXUS_VERSION_NAME="$VERSION"
           export NEXUS_VERSION_CODE="${VERSION##*.}"
           ./gradlew --no-daemon assembleTvRelease
-          cp app/build/outputs/apk/tv/release/*.apk "../nexustv-$TAG-tv.apk"
+          bash ../tools/.github/scripts/sign-apk.sh app/build/outputs/apk/tv/release/*.apk "../nexustv-$TAG-tv.apk"
           # Same file under a fixed name, so clashpointgames.com can always link the newest one.
-          cp app/build/outputs/apk/tv/release/*.apk "../Nexus-FireTV.apk"
+          cp "../nexustv-$TAG-tv.apk" ../Nexus-FireTV.apk
 
       # The Samsung app rides along on every release, so "latest" always has both.
       - name: Build Samsung app
         if: steps.ver.outputs.build == 'true'
         run: sh self/tizen/build.sh && cp self/build/NexusTV.wgt NexusTV.wgt
 
+      # Published as a draft first: the Fire TV app only takes a release once it's signed (below).
       - name: Publish release
         if: steps.ver.outputs.build == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          draft: true
           tag_name: ${{ steps.ver.outputs.tag }}
           name: Nexus TV (Fire TV) ${{ steps.ver.outputs.src }}
           body: |
@@ -117,3 +132,15 @@ jobs:
             NexusTV.wgt
           prerelease: ${{ steps.ver.outputs.beta == 'true' }}
           make_latest: ${{ steps.ver.outputs.beta != 'true' }}
+
+      - name: Sign and release
+        if: steps.ver.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXUS_RELEASE_KEY: ${{ secrets.NEXUS_RELEASE_KEY }}
+        run: |
+          SRC="${{ steps.ver.outputs.src }}"; TAG="${{ steps.ver.outputs.tag }}"; BETA="${{ steps.ver.outputs.beta }}"
+          node tools/.github/scripts/sign-release.mjs --product android-tv --version "${SRC#v}" --out nexus-release.sig.json \
+            "nexustv-$SRC-tv.apk" Nexus-FireTV.apk NexusTV.wgt
+          gh release upload "$TAG" nexus-release.sig.json --clobber -R "${{ github.repository }}"
+          gh release edit "$TAG" -R "${{ github.repository }}" --draft=false --prerelease="$BETA" --latest="$([ "$BETA" = true ] && echo false || echo true)"
