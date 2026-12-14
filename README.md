@@ -10,7 +10,7 @@ The TV side of Nexus, rebuilt as a web app for Samsung (Tizen) TVs. It runs thro
 
 ## First run
 
-- Go to **Settings**, then log in to Stremio. Your addons, library and continue-watching progress come across. Only the login key is saved on the TV, never your password.
+- Go to **Settings**, then log in to your addon account. Your addons, library and continue-watching progress come across. Only the login key is saved on the TV, never your password.
 - You can also paste an addon's `manifest.json` URL under Addons.
 
 ## Remote
@@ -50,12 +50,12 @@ Both TV apps (Fire TV and Samsung) can be helped remotely through a small server
 
 **Private by default:**
 - While Nexus is open on the TV (only then), the TV asks the server "anything for me?" every 2 minutes, sending nothing but its ID. It asks every 2 seconds while you're "live" on it.
-- It sends data only when you ask from your end: what's on screen, what's playing, Stremio login, addons, problems (kept on the TV until asked for) and logs. Opening a TV in the dashboard, pressing Refresh or Get logs, going live, and the result of a fix all count as asking.
+- It sends data only when you ask from your end: what's on screen, what's playing, addon account login, addons, problems (kept on the TV until asked for) and logs. Opening a TV in the dashboard, pressing Refresh or Get logs, going live, and the result of a fix all count as asking.
 
 From the **Family TVs** screen in Nexus on your phone, or `https://support.clashpointgames.com/admin`, you can:
 - show a message on screen
-- re-sync Stremio
-- add or remove addons (on their Stremio account too)
+- re-sync the addon account
+- add or remove addons (on their addon account too)
 - clear the cache, restart or reset the app
 - check for an update
 - fetch logs
