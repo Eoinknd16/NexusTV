@@ -1,0 +1,107 @@
+[
+ {
+  "folder": "Classic",
+  "name": "Classic",
+  "desc": "Every row on screen at once, posters you scroll down through: the original Nexus layout, close to Stremio."
+ },
+ {
+  "folder": "Collection",
+  "name": "Collection",
+  "desc": "Criterion-style: numbered spines on a shelf, and the one you\u2019re on pulled out to show its cover."
+ },
+ {
+  "folder": "Constellation",
+  "name": "Constellation",
+  "desc": "Titles as stars in a night sky; each row is a constellation and the one you are on blooms into a card."
+ },
+ {
+  "folder": "Crimson-Channels",
+  "name": "Crimson Channels",
+  "desc": "Full-screen art, one row at a time, with every row listed down the right so you always know where you are."
+ },
+ {
+  "folder": "Crimson-Channels-Lite",
+  "name": "Crimson Channels Lite",
+  "desc": "Crimson Channels without the background artwork: one row at a time with every row listed down the right, on plain black. Loads faster."
+ },
+ {
+  "folder": "Crimson-Cinema",
+  "name": "Crimson Cinema",
+  "desc": "Each title fills the screen; its name and story sit just above the one row you're on. Wide artwork, details on the left."
+ },
+ {
+  "folder": "Crimson-Cinema-Lite",
+  "name": "Crimson Cinema Lite",
+  "desc": "Crimson Cinema without the background artwork: the title's name and story sit above the one row you're on, on plain black. Loads faster."
+ },
+ {
+  "folder": "Crimson-Spotlight",
+  "name": "Crimson Spotlight",
+  "desc": "Full-screen art with the title centred over a row of posters, the selected one in the middle."
+ },
+ {
+  "folder": "Crimson-Spotlight-Lite",
+  "name": "Crimson Spotlight Lite",
+  "desc": "Crimson Spotlight without the background artwork: the title centred over a row of posters, on plain black. Loads faster."
+ },
+ {
+  "folder": "Gallery",
+  "name": "Gallery",
+  "desc": "Each title hung as framed art under a picture light, with a museum label for the one you\u2019re on."
+ },
+ {
+  "folder": "Holo-Deck",
+  "name": "Holo Deck",
+  "desc": "A starship console: holographic cover-flow, cyan light, everything floating."
+ },
+ {
+  "folder": "Late-Night-Guide",
+  "name": "Late Night Guide",
+  "desc": "Old cable TV: rows are channels, films are programmes on tonight's timeline."
+ },
+ {
+  "folder": "Marquee",
+  "name": "Marquee",
+  "desc": "An art-deco picture house: a lit marquee shows what\u2019s on, with framed posters underneath. Green and gold."
+ },
+ {
+  "folder": "Nexus",
+  "name": "Nexus",
+  "desc": "The default Nexus look on every device: the title fills the screen, its story sits above the one row you are on, with a white outline and soft glow on whatever is selected."
+ },
+ {
+  "folder": "Obsidian",
+  "name": "Obsidian",
+  "desc": "Full-screen art with a dark glass panel for the details and soft rounded cards. Quiet and polished."
+ },
+ {
+  "folder": "Premiere",
+  "name": "Premiere",
+  "desc": "Black and champagne gold: a letterboxed widescreen picture, a serif title and the row underneath. Netflix, made premium."
+ },
+ {
+  "folder": "Record-Crate",
+  "name": "Record Crate",
+  "desc": "Flick through sleeves in a wooden crate; the one you pick is pulled out with its record and liner notes."
+ },
+ {
+  "folder": "Scope",
+  "name": "Scope",
+  "desc": "IMAX-style: an ultra-wide picture in a bracketed frame, steel blue on black, with a technical readout."
+ },
+ {
+  "folder": "Screening-Room",
+  "name": "Screening Room",
+  "desc": "Your own private cinema: the title glows on the screen above the seats, with the programme alongside."
+ },
+ {
+  "folder": "The-Weekly",
+  "name": "The Weekly",
+  "desc": "A weekend paper: a cover story, a Top 10 with giant numbers, features and listings. Light, serif, red ink."
+ },
+ {
+  "folder": "Velvet",
+  "name": "Velvet",
+  "desc": "Burgundy and rose gold: the picture fades in from the right, with a big serif title and tall posters. An evening out."
+ }
+]
