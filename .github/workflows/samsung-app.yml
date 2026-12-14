@@ -1,12 +1,12 @@
 name: Samsung app (.wgt)
 
-# Builds the installable Samsung app (NexusTV.wgt) and attaches it to the newest release, which is
-# where TizenBrew Installer's "install from GitHub" looks. Once installed, the app keeps itself up
-# to date from this repo by itself, so this only matters for new installs.
+# Builds the installable Samsung app (NexusTV.wgt) from the STABLE branch and attaches it to the
+# newest stable release, which is where TizenBrew Installer's "install from GitHub" looks. Runs
+# after every promote. Once installed, the app keeps itself up to date on its channel by itself.
 on:
-  push:
-    branches: [main]
-    paths: ['app/**', 'tizen/**']
+  workflow_run:
+    workflows: ['Promote TV app to stable']
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: stable
       - name: Build NexusTV.wgt
         run: sh tizen/build.sh
       - name: Attach to the newest release
